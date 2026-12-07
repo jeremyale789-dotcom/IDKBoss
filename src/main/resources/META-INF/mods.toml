@@ -1,0 +1,8 @@
+modLoader="javafml"
+loaderVersion="[52,)"
+license="All Rights Reserved"
+[[mods]]
+modId="capijefe"
+version="1.0.0"
+displayName="Mazmorra del Señor Capibara"
+description="Jefe y mazmorra estilo DEDsafio"
