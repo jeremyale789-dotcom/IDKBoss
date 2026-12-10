@@ -17,5 +17,6 @@ public class ClienteSetup {
     public static void renders(EntityRenderersEvent.RegisterRenderers e) {
         e.registerEntityRenderer(CapiJefe.CAPIBARA.get(), CapibaraRenderer::new);
         e.registerEntityRenderer(CapiJefe.ESCOMBRO.get(), EscombroRenderer::new);
+        e.registerEntityRenderer(CapiJefe.SLIME.get(), SlimeJugadorRenderer::new);
     }
 }

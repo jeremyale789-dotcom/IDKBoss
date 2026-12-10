@@ -1,5 +1,6 @@
 Forge 1.21.1
 1. Sube TODO el contenido (incluida la carpeta oculta .github) a un repositorio con GitHub Desktop.
 2. GitHub > Actions > Compilar mod > descarga "capijefe-jar" y ponlo en mods.
-3. Mundo nuevo, trucos activados, en supervivencia:  /capimazmorra
-   Espera a que termine (sale el porcentaje) y camina hacia el NORTE.
+3. La mazmorra se genera sola a ~5000 bloques del spawn (al explorar esa zona).
+   /capimazmorra  -> te dice las coordenadas.
+   /capimazmorra ir  (solo OP) -> te lleva a la entrada (lado sur) para probar.

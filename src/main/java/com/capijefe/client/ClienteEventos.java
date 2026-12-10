@@ -2,9 +2,11 @@ package com.capijefe.client;
 
 import com.capijefe.CapiJefe;
 import com.capijefe.CapibaraEntity;
+import com.capijefe.Sonidos;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.Input;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
@@ -17,11 +19,18 @@ import net.minecraftforge.fml.util.ObfuscationReflectionHelper;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Música de combate y cámaras de la cinemática de entrada (todo del lado del cliente). */
 @Mod.EventBusSubscriber(modid = CapiJefe.ID, value = Dist.CLIENT)
 public class ClienteEventos {
-    private static MusicaJefe musica;
+    // Canción original: el inicio (0:00-0:31) suena una vez y luego se repite del 0:31 al 2:44.
+    // Entre una vuelta y otra suena una voz del jefe para disimular el empalme.
+    private static final int INTRO_TICKS = 620, LOOP_TICKS = 2660, SOLAPE = 2;
+    private static final List<MusicaJefe> sonando = new ArrayList<>();
+    private static int tMusica = -1, siguienteLoop, vozTurno;
+    private static CapibaraEntity jefeCache;
     private static CapibaraEntity intro;
     private static boolean cinematica, guiAntes;
     private static Method setPosicion;
@@ -31,11 +40,14 @@ public class ClienteEventos {
     public static void tick(TickEvent.ClientTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
         Minecraft mc = Minecraft.getInstance();
-        CapibaraEntity jefe = null;
-        if (mc.level != null && mc.player != null) {
+        if (mc.level == null || mc.player == null) {
+            jefeCache = null;
+        } else if (jefeCache == null || !jefeCache.isAlive() || mc.player.tickCount % 4 == 0) {
+            jefeCache = null;
             for (CapibaraEntity c : mc.level.getEntitiesOfClass(CapibaraEntity.class, mc.player.getBoundingBox().inflate(90)))
-                if (c.isAlive()) { jefe = c; break; }
+                if (c.isAlive()) { jefeCache = c; break; }
         }
+        CapibaraEntity jefe = jefeCache;
 
         intro = jefe != null && jefe.estado() == CapibaraEntity.INTRO ? jefe : null;
         if (intro != null && !cinematica) {
@@ -51,13 +63,30 @@ public class ClienteEventos {
 
         boolean combate = jefe != null && jefe.estado() != CapibaraEntity.ESPERA
                 && jefe.estado() != CapibaraEntity.INTRO;
-        if (combate && musica == null) {
-            musica = new MusicaJefe();
-            mc.getSoundManager().play(musica);
-        } else if (!combate && musica != null) {
-            musica.parar();
-            musica = null;
+        if (combate) {
+            if (mc.isPaused()) return;
+            if (tMusica < 0) {
+                tMusica = 0;
+                siguienteLoop = INTRO_TICKS - SOLAPE;
+                reproducir(mc, new MusicaJefe(Sonidos.MUSICA_INTRO.get(), 0.45f));
+            } else tMusica++;
+            if (tMusica >= siguienteLoop) {
+                siguienteLoop += LOOP_TICKS - SOLAPE;
+                reproducir(mc, new MusicaJefe(Sonidos.MUSICA_LOOP.get(), 0.45f));
+                mc.getSoundManager().play(SimpleSoundInstance.forUI(
+                        (vozTurno++ % 2 == 0 ? Sonidos.VOZ_AVISO1 : Sonidos.VOZ_AVISO2).get(), 1f, 0.9f));
+            }
+        } else if (tMusica >= 0) {
+            for (MusicaJefe m : sonando) m.parar();
+            sonando.clear();
+            tMusica = -1;
         }
+    }
+
+    private static void reproducir(Minecraft mc, MusicaJefe m) {
+        mc.getSoundManager().play(m);
+        sonando.add(m);
+        if (sonando.size() > 4) sonando.remove(0);
     }
 
     /** Durante la cinemática el jugador no se puede mover. */

@@ -16,6 +16,7 @@ import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.BossEvent;
@@ -58,7 +59,9 @@ public class CapibaraEntity extends Monster {
     private final Set<Player> arrollados = new HashSet<>();
     private final List<double[]> rocas = new ArrayList<>(); // x, y, z, cuenta atrás
 
-    private BlockPos centro;
+    private BlockPos centro, salon;
+    private boolean puertaAbierta;
+    private Player ultimoObjetivo;
     private boolean enMazmorra, fase2, fuerte, introHecha, aturdido67, aturdido34, chocara, golpeado;
     private int tiempo, duracionAturdido, esperaPiso = 200, siguiente, numEstampida, tiempoGolpe;
     private Player objetivo;
@@ -81,7 +84,7 @@ public class CapibaraEntity extends Monster {
                 .add(Attributes.STEP_HEIGHT, 1.5);
     }
 
-    public void configurarMazmorra(BlockPos c) { centro = c; enMazmorra = true; }
+    public void configurarMazmorra(BlockPos c) { centro = c; salon = c; enMazmorra = true; }
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder b) {
@@ -147,18 +150,81 @@ public class CapibaraEntity extends Monster {
         getNavigation().stop();
         if (introHecha || !enMazmorra) { listo(); return; }
         mirarHacia(new Vec3(0, 0, -1)); // de espaldas, mirando al trono
-        if (!jugadores(46).isEmpty()) iniciarIntro();
+        if (tickCount % 10 != 0 || !(level() instanceof ServerLevel sl)) return;
+        List<ServerPlayer> ps = participantes();
+        if (ps.isEmpty()) return;
+        Vec3 d = puertaCentro();
+        if (!puertaAbierta) {
+            boolean todos = true, alguno = false;
+            for (ServerPlayer p : ps) {
+                double dist = p.position().distanceTo(d);
+                if (dist > 16) todos = false;
+                if (dist <= 26) alguno = true;
+            }
+            if (todos) {
+                puertaAbierta = true;
+                Mazmorra.puerta(sl, salon, false);
+                level().playSound(null, BlockPos.containing(d), SoundEvents.IRON_DOOR_OPEN, SoundSource.BLOCKS, 3f, 0.4f);
+                aviso(ps, "§eLa puerta se abre...");
+            } else if (alguno && tickCount % 100 == 0) {
+                aviso(ps, "§cLa puerta solo se abre si TODOS los jugadores están cerca.");
+            }
+        } else {
+            boolean dentro = true, cerca = false;
+            for (ServerPlayer p : ps) {
+                if (p.getZ() >= d.z - 5 || distanceTo(p) > 75) dentro = false;
+                if (p.position().distanceTo(d) < 45) cerca = true;
+            }
+            if (dentro) {
+                Mazmorra.puerta(sl, salon, true);
+                level().playSound(null, BlockPos.containing(d), SoundEvents.ANVIL_LAND, SoundSource.BLOCKS, 3f, 0.3f);
+                puertaAbierta = false;
+                fijarRespawn(ps, salon.offset(0, 0, Mazmorra.AZ - 10)); // reaparecen arriba
+                iniciarIntro(ps);
+            } else if (!cerca) {
+                puertaAbierta = false; // se fueron todos: se vuelve a cerrar
+                Mazmorra.puerta(sl, salon, true);
+            }
+        }
     }
 
-    private void iniciarIntro() {
-        List<Player> l = jugadores(60);
+    private void iniciarIntro(List<ServerPlayer> l) {
         int n = l.size();
-        for (int i = 0; i < n; i++) {
-            if (l.get(i) instanceof ServerPlayer sp)
-                sp.connection.teleport(getX() + (i - (n - 1) / 2.0) * 3.0, getY(), getZ() + 12, 180f, 0f);
-        }
+        for (int i = 0; i < n; i++)
+            l.get(i).connection.teleport(getX() + (i - (n - 1) / 2.0) * 3.0, getY(), getZ() + 12, 180f, 0f);
         introHecha = true;
         cambiar(INTRO);
+    }
+
+    private List<ServerPlayer> participantes() {
+        List<ServerPlayer> r = new ArrayList<>();
+        if (level() instanceof ServerLevel sl && salon != null) {
+            Vec3 d = puertaCentro();
+            for (ServerPlayer p : sl.players())
+                if (p.isAlive() && !p.isSpectator() && !p.isCreative() && p.position().distanceTo(d) < 250) r.add(p);
+        }
+        return r;
+    }
+
+    private Vec3 puertaCentro() {
+        return new Vec3(salon.getX() + 0.5, salon.getY() + 2, salon.getZ() + Mazmorra.AZ + 1.5);
+    }
+
+    private void fijarRespawn(List<ServerPlayer> ps, BlockPos pos) {
+        for (ServerPlayer p : ps) p.setRespawnPosition(level().dimension(), pos, 0f, true, false);
+    }
+
+    private void aviso(List<ServerPlayer> ps, String texto) {
+        for (ServerPlayer p : ps) p.displayClientMessage(Component.literal(texto), true);
+    }
+
+    private BlockPos buscarSuelo(int x, int z, int yArriba, int yAbajo) {
+        for (int y = yArriba; y >= yAbajo; y--) {
+            BlockPos p = new BlockPos(x, y, z);
+            if (!level().getBlockState(p).isAir() && level().getBlockState(p.above()).isAir()
+                    && level().getBlockState(p.above(2)).isAir()) return p.above();
+        }
+        return null;
     }
 
     private void intro() {
@@ -177,15 +243,41 @@ public class CapibaraEntity extends Monster {
     }
 
     private void elegirAtaque() {
-        objetivo = buscarObjetivoAleatorio();
+        objetivo = elegirObjetivo();
         if (objetivo == null) return;
-        if (esperaPiso == 0 && random.nextFloat() < 0.4f) siguiente = PISO;
+        boolean debil = objetivo.getHealth() + objetivo.getAbsorptionAmount() <= 8f;
+        if (debil) { // va a por el que está casi muerto
+            float f = random.nextFloat();
+            siguiente = f < 0.6f ? AGARRE : (fase2 && f < 0.85f ? LANZAR : APUNTAR);
+        } else if (esperaPiso == 0 && random.nextFloat() < 0.4f) siguiente = PISO;
         else {
             int[] opciones = fase2 ? new int[]{APUNTAR, AGARRE, LANZAR} : new int[]{APUNTAR, AGARRE};
             siguiente = opciones[random.nextInt(opciones.length)];
         }
         numEstampida = 1;
         cambiar(MOVERSE);
+    }
+
+    private Player masDebil() {
+        Player mejor = null;
+        float vida = Float.MAX_VALUE;
+        for (Player p : jugadores(48)) {
+            float hp = p.getHealth() + p.getAbsorptionAmount();
+            if (hp <= 8f && hp < vida) { vida = hp; mejor = p; }
+        }
+        return mejor;
+    }
+
+    /** Prioriza al que tiene poca vida; si no, rota entre jugadores sin repetir al anterior. */
+    private Player elegirObjetivo() {
+        Player debil = masDebil();
+        if (debil != null) { ultimoObjetivo = debil; return debil; }
+        List<Player> l = new ArrayList<>(jugadores(48));
+        if (l.isEmpty()) return null;
+        if (l.size() > 1) l.remove(ultimoObjetivo);
+        Player p = l.get(random.nextInt(l.size()));
+        ultimoObjetivo = p;
+        return p;
     }
 
     /** Fase 2: 33% de probabilidad de golpear la pared tras una habilidad. */
@@ -199,6 +291,10 @@ public class CapibaraEntity extends Monster {
 
     /** Se acerca para agarrar o levantar el piso; se aleja para embestir o lanzar. */
     private void moverse() {
+        if (tiempo % 40 == 0 && siguiente != PISO) { // si alguien queda con poca vida, cambia de objetivo
+            Player bajo = masDebil();
+            if (bajo != null && bajo != objetivo) objetivo = bajo;
+        }
         double d = distanciaPlana(objetivo);
         getLookControl().setLookAt(objetivo, 30, 30);
         if (siguiente == AGARRE) {
@@ -269,7 +365,7 @@ public class CapibaraEntity extends Monster {
     private void apuntar() {
         getNavigation().stop();
         if (tiempo == 1) {
-            objetivo = buscarObjetivoAleatorio();
+            objetivo = elegirObjetivo();
             if (objetivo == null) { cambiar(REPOSO); return; }
             playSound(SoundEvents.RAVAGER_ROAR, 3, 0.8f);
         }
@@ -516,6 +612,10 @@ public class CapibaraEntity extends Monster {
                 centro = centro.below(Mazmorra.PROFUNDIDAD);
             }
             fase2 = true;
+            if (enMazmorra) {
+                BlockPos abajo = buscarSuelo(centro.getX() + 14, centro.getZ() + 12, centro.getY() + 12, centro.getY() - 8);
+                fijarRespawn(participantes(), abajo != null ? abajo : centro);
+            }
             playSound(SoundEvents.ANVIL_LAND, 4, 0.3f);
             cambiar(REPOSO);
         }
@@ -541,6 +641,7 @@ public class CapibaraEntity extends Monster {
     @Override
     public void die(DamageSource fuente) {
         ejectPassengers();
+        if (enMazmorra && salon != null && level() instanceof ServerLevel sl) Mazmorra.puerta(sl, salon, false);
         super.die(fuente);
     }
 
@@ -597,6 +698,8 @@ public class CapibaraEntity extends Monster {
         t.putBoolean("Fase2", fase2);
         t.putBoolean("Fuerte", fuerte);
         t.putBoolean("Intro", introHecha);
+        t.putBoolean("Puerta", puertaAbierta);
+        if (salon != null) t.putLong("Salon", salon.asLong());
         t.putBoolean("Stun67", aturdido67);
         t.putBoolean("Stun34", aturdido34);
     }
@@ -609,6 +712,8 @@ public class CapibaraEntity extends Monster {
         fase2 = t.getBoolean("Fase2");
         fuerte = t.getBoolean("Fuerte");
         introHecha = t.getBoolean("Intro");
+        puertaAbierta = t.getBoolean("Puerta");
+        if (t.contains("Salon")) salon = BlockPos.of(t.getLong("Salon"));
         aturdido67 = t.getBoolean("Stun67");
         aturdido34 = t.getBoolean("Stun34");
         setNoGravity(false);

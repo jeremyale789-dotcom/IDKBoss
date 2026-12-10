@@ -1,6 +1,5 @@
 package com.capijefe;
 
-import net.minecraft.commands.Commands;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraftforge.common.MinecraftForge;
@@ -9,6 +8,9 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.event.entity.EntityMountEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.level.ChunkEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
@@ -30,19 +32,23 @@ public class CapiJefe {
             () -> EntityType.Builder.<EscombroEntity>of(EscombroEntity::new, MobCategory.MISC)
                     .sized(1.6f, 1.6f).clientTrackingRange(8).updateInterval(1).noSave().build("escombro"));
 
+    public static final RegistryObject<EntityType<SlimeJugadorEntity>> SLIME = ENTIDADES.register("slime_jugador",
+            () -> EntityType.Builder.<SlimeJugadorEntity>of(SlimeJugadorEntity::new, MobCategory.MONSTER)
+                    .sized(0.6f, 1.95f).clientTrackingRange(8).build("slime_jugador"));
+
     public CapiJefe() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         ENTIDADES.register(bus);
         Sonidos.SONIDOS.register(bus);
-        bus.addListener((EntityAttributeCreationEvent e) ->
-                e.put(CAPIBARA.get(), CapibaraEntity.atributos().build()));
+        bus.addListener((EntityAttributeCreationEvent e) -> {
+            e.put(CAPIBARA.get(), CapibaraEntity.atributos().build());
+            e.put(SLIME.get(), SlimeJugadorEntity.atributos().build());
+        });
 
-        MinecraftForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> e.getDispatcher().register(
-                Commands.literal("capimazmorra").requires(s -> s.hasPermission(2)).executes(ctx -> {
-                    Mazmorra.construir(ctx.getSource().getPlayerOrException());
-                    return 1;
-                })));
-
+        MinecraftForge.EVENT_BUS.addListener((RegisterCommandsEvent e) -> Mazmorra.comando(e.getDispatcher()));
+        MinecraftForge.EVENT_BUS.addListener((ServerStartedEvent e) -> Mazmorra.iniciar(e.getServer().overworld()));
+        MinecraftForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> Mazmorra.limpiar());
+        MinecraftForge.EVENT_BUS.addListener((ChunkEvent.Load e) -> Mazmorra.alCargar(e));
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ServerTickEvent e) -> {
             if (e.phase == TickEvent.Phase.END) Mazmorra.tick();
         });

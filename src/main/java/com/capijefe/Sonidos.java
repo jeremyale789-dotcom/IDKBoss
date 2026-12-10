@@ -13,7 +13,10 @@ public class Sonidos {
     public static final RegistryObject<SoundEvent> VOZ_HMM = reg("voz_hmm");
     public static final RegistryObject<SoundEvent> VOZ_REALMENTE = reg("voz_realmente");
     public static final RegistryObject<SoundEvent> VOZ_BASTA = reg("voz_basta");
-    public static final RegistryObject<SoundEvent> MUSICA = reg("musica_combate");
+    public static final RegistryObject<SoundEvent> VOZ_AVISO1 = reg("voz_aviso1");
+    public static final RegistryObject<SoundEvent> VOZ_AVISO2 = reg("voz_aviso2");
+    public static final RegistryObject<SoundEvent> MUSICA_INTRO = reg("musica_intro");
+    public static final RegistryObject<SoundEvent> MUSICA_LOOP = reg("musica_loop");
 
     private static RegistryObject<SoundEvent> reg(String n) {
         return SONIDOS.register(n, () -> SoundEvent.createVariableRangeEvent(
