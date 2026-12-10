@@ -69,8 +69,8 @@ public class CapibaraModel extends HierarchicalModel<CapibaraEntity> {
 
         switch (e.estado()) {
             case CapibaraEntity.PISO -> { // clava las manos y arranca el suelo
-                if (t < 35) {
-                    float k = Math.min(1, t / 20);
+                if (t < 26) {
+                    float k = Math.min(1, t / 15);
                     torso.xRot = 0.8f * k;
                     brazos(-1.1f * k);
                 } else {
@@ -129,6 +129,21 @@ public class CapibaraModel extends HierarchicalModel<CapibaraEntity> {
                     torso.xRot = -0.3f;
                     brazoI.zRot = -0.9f;
                     brazoD.zRot = 0.9f;
+                }
+            }
+            case CapibaraEntity.INVOCAR -> { // brazos al cielo
+                brazos(-2.6f + Mth.sin(t * 0.4f) * 0.2f);
+                torso.xRot = -0.25f;
+                cabeza.xRot = -0.4f;
+            }
+            case CapibaraEntity.TNT -> { // saca TNT del bolsillo y la lanza
+                if (t < 12) {
+                    brazoD.xRot = -1.0f * (t / 12f);
+                    brazoD.zRot = 0.8f * (t / 12f);
+                    torso.xRot = 0.2f;
+                } else {
+                    brazos(-2.8f);
+                    torso.xRot = -0.4f;
                 }
             }
             case CapibaraEntity.LANZAR -> {

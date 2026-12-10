@@ -47,6 +47,12 @@ public class EscombroEntity extends Entity {
         l.addFreshEntity(e);
     }
 
+    public static void decorativo(Level l, Vec3 pos, BlockState s, double vy, double vx, double vz) {
+        EscombroEntity e = crear(l, pos, s, 1f);
+        e.setDeltaMovement(vx, vy, vz);
+        l.addFreshEntity(e);
+    }
+
     /** Escombro lanzado hacia un jugador. */
     public static void lanzar(Level l, Vec3 desde, Player a, BlockState s, Entity dueno, float dano) {
         EscombroEntity e = crear(l, desde, s, 1.8f);

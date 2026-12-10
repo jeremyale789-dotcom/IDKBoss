@@ -6,7 +6,6 @@ import com.capijefe.Sonidos;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.Input;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
@@ -25,11 +24,9 @@ import java.util.List;
 /** Música de combate y cámaras de la cinemática de entrada (todo del lado del cliente). */
 @Mod.EventBusSubscriber(modid = CapiJefe.ID, value = Dist.CLIENT)
 public class ClienteEventos {
-    // Canción original: el inicio (0:00-0:31) suena una vez y luego se repite del 0:31 al 2:44.
-    // Entre una vuelta y otra suena una voz del jefe para disimular el empalme.
-    private static final int INTRO_TICKS = 620, LOOP_TICKS = 2660, SOLAPE = 2;
+    // La canción original la dirige el servidor: tramo 1 = 0:00-0:31 (una vez), tramos siguientes = 0:31-2:44 (en bucle).
     private static final List<MusicaJefe> sonando = new ArrayList<>();
-    private static int tMusica = -1, siguienteLoop, vozTurno;
+    private static int ultimoMusica;
     private static CapibaraEntity jefeCache;
     private static CapibaraEntity intro;
     private static boolean cinematica, guiAntes;
@@ -44,8 +41,8 @@ public class ClienteEventos {
             jefeCache = null;
         } else if (jefeCache == null || !jefeCache.isAlive() || mc.player.tickCount % 4 == 0) {
             jefeCache = null;
-            for (CapibaraEntity c : mc.level.getEntitiesOfClass(CapibaraEntity.class, mc.player.getBoundingBox().inflate(90)))
-                if (c.isAlive()) { jefeCache = c; break; }
+            for (CapibaraEntity c : mc.level.getEntitiesOfClass(CapibaraEntity.class, mc.player.getBoundingBox().inflate(100)))
+                if (c.isAlive() && !c.esClon()) { jefeCache = c; break; }
         }
         CapibaraEntity jefe = jefeCache;
 
@@ -64,22 +61,15 @@ public class ClienteEventos {
         boolean combate = jefe != null && jefe.estado() != CapibaraEntity.ESPERA
                 && jefe.estado() != CapibaraEntity.INTRO;
         if (combate) {
-            if (mc.isPaused()) return;
-            if (tMusica < 0) {
-                tMusica = 0;
-                siguienteLoop = INTRO_TICKS - SOLAPE;
-                reproducir(mc, new MusicaJefe(Sonidos.MUSICA_INTRO.get(), 0.45f));
-            } else tMusica++;
-            if (tMusica >= siguienteLoop) {
-                siguienteLoop += LOOP_TICKS - SOLAPE;
-                reproducir(mc, new MusicaJefe(Sonidos.MUSICA_LOOP.get(), 0.45f));
-                mc.getSoundManager().play(SimpleSoundInstance.forUI(
-                        (vozTurno++ % 2 == 0 ? Sonidos.VOZ_AVISO1 : Sonidos.VOZ_AVISO2).get(), 1f, 0.9f));
+            int n = jefe.musica();
+            if (n > 0 && n != ultimoMusica) {
+                ultimoMusica = n;
+                reproducir(mc, new MusicaJefe((n == 1 ? Sonidos.MUSICA_INTRO : Sonidos.MUSICA_LOOP).get(), 0.8f));
             }
-        } else if (tMusica >= 0) {
+        } else if (ultimoMusica != 0) {
             for (MusicaJefe m : sonando) m.parar();
             sonando.clear();
-            tMusica = -1;
+            ultimoMusica = 0;
         }
     }
 

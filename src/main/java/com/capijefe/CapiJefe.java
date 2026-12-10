@@ -1,6 +1,9 @@
 package com.capijefe;
 
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
@@ -32,6 +35,16 @@ public class CapiJefe {
             () -> EntityType.Builder.<EscombroEntity>of(EscombroEntity::new, MobCategory.MISC)
                     .sized(1.6f, 1.6f).clientTrackingRange(8).updateInterval(1).noSave().build("escombro"));
 
+    public static final DeferredRegister<Block> BLOQUES = DeferredRegister.create(ForgeRegistries.BLOCKS, ID);
+    public static final RegistryObject<Block> PUERTA = BLOQUES.register("puerta_jefe",
+            () -> new Block(BlockBehaviour.Properties.of().strength(-1.0f, 3600000.0f)
+                    .sound(SoundType.METAL).noLootTable()));
+
+    public static final RegistryObject<EntityType<TntJefeEntity>> TNT = ENTIDADES.register("tnt_jefe",
+            () -> EntityType.Builder.<TntJefeEntity>of(TntJefeEntity::new, MobCategory.MISC)
+                    .fireImmune().sized(0.98f, 0.98f).clientTrackingRange(10).updateInterval(10).noSave()
+                    .build("tnt_jefe"));
+
     public static final RegistryObject<EntityType<SlimeJugadorEntity>> SLIME = ENTIDADES.register("slime_jugador",
             () -> EntityType.Builder.<SlimeJugadorEntity>of(SlimeJugadorEntity::new, MobCategory.MONSTER)
                     .sized(0.6f, 1.95f).clientTrackingRange(8).build("slime_jugador"));
@@ -39,6 +52,7 @@ public class CapiJefe {
     public CapiJefe() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         ENTIDADES.register(bus);
+        BLOQUES.register(bus);
         Sonidos.SONIDOS.register(bus);
         bus.addListener((EntityAttributeCreationEvent e) -> {
             e.put(CAPIBARA.get(), CapibaraEntity.atributos().build());

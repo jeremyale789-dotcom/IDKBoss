@@ -14,6 +14,9 @@ public class CapibaraRenderer extends MobRenderer<CapibaraEntity, CapibaraModel>
         super(ctx, new CapibaraModel(ctx.bakeLayer(CapibaraModel.CAPA)), 2.0f);
     }
 
+    private static final ResourceLocation ROSA =
+            ResourceLocation.fromNamespaceAndPath(CapiJefe.ID, "textures/entity/capibara_rosa.png");
+
     @Override
-    public ResourceLocation getTextureLocation(CapibaraEntity e) { return TEXTURA; }
+    public ResourceLocation getTextureLocation(CapibaraEntity e) { return e.esClon() ? ROSA : TEXTURA; }
 }

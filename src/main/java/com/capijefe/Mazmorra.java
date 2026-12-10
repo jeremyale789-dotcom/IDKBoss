@@ -6,16 +6,23 @@ import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -25,34 +32,41 @@ import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.LanternBlock;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.WallBannerBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.level.ChunkEvent;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.*;
 import java.util.function.Consumer;
 
 /**
- * Mazmorra gigante generada de forma natural a ~5000 bloques del spawn.
- * Cada chunk nuevo de la zona se rellena poco a poco (sin congelar el servidor).
+ * Mazmorra gigante (casas blancas con tejados rojos, palacio con cúpula y caverna enorme)
+ * generada de forma natural a ~5000 bloques del spawn. Cada chunk nuevo de la zona se
+ * rellena poco a poco, sin congelar el servidor.
  */
 public class Mazmorra {
-    public static final int AX = 30, AZ = 40, PROFUNDIDAD = 16, HOYO = 11;
-    private static final int COLS = 5, ROWS = 5, PITCH = 47, MEDIO = 23, RR = 17, ALTO = 14, ZANJA = 32;
+    public static final int AX = 30, AZ = 40, CAX = 50, CAZ = 56, PROFUNDIDAD = 18, HOYO = 24;
+    private static final int COLS = 5, ROWS = 5, PITCH = 47, MEDIO = 23, RE = 20, RR = 17, ALTO = 14, ZANJA = 32;
     private static final int PRZ = -((ROWS - 1) * PITCH + MEDIO + 24 + AZ + 4); // z relativo del palacio
     private static final int MOB = 0, LOOT = 1, DECOR = 2, INICIO = 3, TESORO = 4;
-    private static final int NADA = 0, CELDA = 1, MANGA = 2, TRINCHERA = 3, PALACIO = 4;
-    private static final int Y_MIN = -24, Y_MAX = 31, SEG = 14, SEGS = 4, FLAGS = 2 | 16 | 32;
+    private static final int NADA = 0, CELDA = 1, MANGA = 2, TRINCHERA = 3;
+    private static final int Y_MIN = -(PROFUNDIDAD + 8), Y_MAX = 46, SEG = 14, SEGS = 6, FLAGS = 2 | 16 | 32;
 
     public static class Lugar {
         public final BlockPos c, palacio;
@@ -66,6 +80,9 @@ public class Mazmorra {
     private static int[][] tipo;
     private static Map<Long, List<Consumer<ServerLevel>>> acciones = new HashMap<>();
     private static final Map<Long, Integer> avance = new LinkedHashMap<>();
+    private static final List<BlockPos> spawners = new ArrayList<>();
+    private static final Map<Long, Integer> ultimoSpawner = new HashMap<>();
+    private static final List<EntityType<?>> extraMobs = new ArrayList<>();
 
     public static Lugar lugar() { return lugar; }
 
@@ -74,9 +91,13 @@ public class Mazmorra {
         nivel0 = null;
         avance.clear();
         acciones.clear();
+        spawners.clear();
+        ultimoSpawner.clear();
+        extraMobs.clear();
     }
 
     // ================= UBICACIÓN Y DISEÑO =================
+    @SuppressWarnings("unchecked")
     public static void iniciar(ServerLevel n) {
         nivel0 = n;
         semilla = n.getSeed();
@@ -93,8 +114,23 @@ public class Mazmorra {
         x = (x >> 4 << 4) + 8;
         z = (z >> 4 << 4) + 8;
         int h = gen.getFirstOccupiedHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, n, rs);
-        int y = Mth.clamp(h, n.getMinBuildHeight() + 30, n.getMaxBuildHeight() - 45);
+        int y = Mth.clamp(h, n.getMinBuildHeight() + 40, n.getMaxBuildHeight() - 60);
         lugar = new Lugar(new BlockPos(x, y, z));
+
+        // mobs de Star Voyage (se detectan por el nombre del mod)
+        extraMobs.clear();
+        for (EntityType<?> t : ForgeRegistries.ENTITY_TYPES) {
+            ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(t);
+            if (id == null || !id.getNamespace().toLowerCase().replace("_", "").contains("starvoyage")) continue;
+            if (t.getCategory() == MobCategory.MISC) continue;
+            try {
+                if (!DefaultAttributes.hasSupplier(t)) continue;
+                double vida = DefaultAttributes.getSupplier((EntityType<? extends LivingEntity>) t)
+                        .getBaseValue(Attributes.MAX_HEALTH);
+                if (vida > 300) continue;
+                extraMobs.add(t);
+            } catch (Exception ignorado) { }
+        }
         disenar();
     }
 
@@ -121,6 +157,7 @@ public class Mazmorra {
         norte = new boolean[COLS][ROWS];
         tipo = new int[COLS][ROWS];
         acciones = new HashMap<>();
+        spawners.clear();
         boolean[][] vis = new boolean[COLS][ROWS];
         Deque<int[]> pila = new ArrayDeque<>();
         pila.push(new int[]{2, 0});
@@ -172,9 +209,12 @@ public class Mazmorra {
                 for (int sx = -1; sx <= 1; sx += 2)
                     for (int sz = -1; sz <= 1; sz += 2) {
                         BlockPos p = new BlockPos(x0 + sx * 13, y, z0 + sz * 13);
+                        spawners.add(p);
                         accion(p.getX(), p.getZ(), l -> {
-                            if (l.getBlockEntity(p) instanceof SpawnerBlockEntity sb)
-                                sb.setEntityId(CapiJefe.SLIME.get(), RandomSource.create(p.asLong()));
+                            if (l.getBlockEntity(p) instanceof SpawnerBlockEntity sb) {
+                                sb.setEntityId(tipoSpawner(p.asLong()), RandomSource.create(p.asLong()));
+                                fijarSpawner(l, sb, 1);
+                            }
                         });
                     }
             } else if (t == LOOT) {
@@ -203,6 +243,36 @@ public class Mazmorra {
                 l.addFreshEntity(j);
             }
         });
+    }
+
+    // ================= GENERADORES DE MOBS =================
+    private static EntityType<?> tipoSpawner(long clave) {
+        Random rr = new Random(clave ^ semilla);
+        if (!extraMobs.isEmpty() && rr.nextInt(3) == 0) return extraMobs.get(rr.nextInt(extraMobs.size()));
+        return CapiJefe.SLIME.get();
+    }
+
+    private static void fijarSpawner(ServerLevel l, SpawnerBlockEntity sb, int n) {
+        CompoundTag tag = sb.saveWithFullMetadata(l.registryAccess());
+        tag.putShort("SpawnCount", (short) n);
+        tag.putShort("MaxNearbyEntities", (short) n);
+        sb.loadWithComponents(tag, l.registryAccess());
+        sb.setChanged();
+    }
+
+    /** Un mob por generador si hay un jugador cerca, dos si hay dos, etc. */
+    private static void ajustarSpawners() {
+        for (BlockPos p : spawners) {
+            if (!nivel0.isLoaded(p)) continue;
+            if (!(nivel0.getBlockEntity(p) instanceof SpawnerBlockEntity sb)) continue;
+            int n = 0;
+            for (ServerPlayer pl : nivel0.players())
+                if (pl.isAlive() && !pl.isSpectator() && pl.distanceToSqr(p.getX() + 0.5, p.getY(), p.getZ() + 0.5) < 1600) n++;
+            n = Mth.clamp(n, 1, 6);
+            if (ultimoSpawner.getOrDefault(p.asLong(), 1) == n) continue;
+            fijarSpawner(nivel0, sb, n);
+            ultimoSpawner.put(p.asLong(), n);
+        }
     }
 
     // ================= LOOT =================
@@ -246,15 +316,17 @@ public class Mazmorra {
         ChunkPos p = e.getChunk().getPos();
         int minX = p.getMinBlockX(), minZ = p.getMinBlockZ();
         BlockPos c = lugar.c;
-        int ancho = 2 * PITCH + MEDIO;
-        if (minX + 15 < c.getX() - ancho - 8 || minX > c.getX() + ancho + 8
-                || minZ + 15 < c.getZ() + PRZ - AZ - 8 || minZ > c.getZ() + MEDIO + ZANJA + 8) return;
+        int ancho = Math.max(2 * PITCH + MEDIO, CAX) + 8;
+        if (minX + 15 < c.getX() - ancho || minX > c.getX() + ancho
+                || minZ + 15 < c.getZ() + PRZ - CAZ - 8 || minZ > c.getZ() + MEDIO + ZANJA + 8) return;
         if (e.getChunk().getBlockState(new BlockPos(minX, c.getY() + Y_MIN, minZ)).is(Blocks.BEDROCK)) return; // ya hecho
         avance.putIfAbsent(p.toLong(), 0);
     }
 
     public static void tick() {
-        if (avance.isEmpty() || nivel0 == null || lugar == null) return;
+        if (nivel0 == null || lugar == null) return;
+        if (nivel0.getGameTime() % 60 == 0) ajustarSpawners();
+        if (avance.isEmpty()) return;
         long fin = System.nanoTime() + 12_000_000L;
         Iterator<Map.Entry<Long, Integer>> it = avance.entrySet().iterator();
         while (it.hasNext() && System.nanoTime() < fin) {
@@ -275,9 +347,9 @@ public class Mazmorra {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++)
             for (int dz = 0; dz < 16; dz++) {
-                int x = cxc * 16 + dx, z = czc * 16 + dz, rx = x - c.getX(), rz = z - c.getZ();
+                int x = cxc * 16 + dx, z = czc * 16 + dz, rx = x - c.getX(), rz = z - c.getZ(), pz = rz - PRZ;
+                boolean enPal = (double) rx * rx / (CAX * CAX) + (double) pz * pz / (CAZ * CAZ) <= 1;
                 int zona = zona(rx, rz);
-                if (zona == NADA) continue;
                 int col = 0, row = 0, lx = 0, lz = 0;
                 if (zona == CELDA) {
                     int u = rx + 2 * PITCH + MEDIO, v = -rz + MEDIO;
@@ -285,20 +357,25 @@ public class Mazmorra {
                     row = v / PITCH;
                     lx = u % PITCH - MEDIO;
                     lz = rz + row * PITCH;
+                    if (Math.abs(lx) > RE || Math.abs(lz) > RE) { // fuera del edificio: ¿hay pasillo?
+                        if (!pasillo(col, row, lx, lz, 5)) zona = NADA;
+                    }
                 }
+                if (zona == NADA && !enPal) continue;
                 for (int ry = y0; ry <= y1; ry++) {
                     m.set(x, c.getY() + ry, z);
-                    BlockState s;
-                    if (zona == CELDA) s = bloqueCelda(col, row, lx, lz, ry, rx, rz);
-                    else if (zona == MANGA) s = bloqueManga(rx, ry, rz);
-                    else if (zona == TRINCHERA) s = bloqueTrinchera(rx, ry, rz);
-                    else s = palacio(rx, ry, rz - PRZ);
+                    BlockState s = enPal ? palacio(rx, ry, pz) : null;
+                    if (s == null) {
+                        if (zona == CELDA) s = bloqueCelda(col, row, lx, lz, ry, rx, rz);
+                        else if (zona == MANGA) s = bloqueManga(rx, ry, rz);
+                        else if (zona == TRINCHERA) s = bloqueTrinchera(rx, ry, rz);
+                    }
                     if (s != null) { l.setBlock(m, s, FLAGS); continue; }
-                    if (zona == PALACIO) continue;
+                    if (enPal || zona == NADA) continue;
                     if (ry <= -3) { // cimientos sobre huecos y agua
                         BlockState cur = l.getBlockState(m);
                         if (cur.isAir() || !cur.getFluidState().isEmpty()) l.setBlock(m, muroCelda(rx, ry, rz), FLAGS);
-                    } else if (zona == CELDA && ry >= 16) { // quita árboles que quedaron flotando
+                    } else if (zona == CELDA && ry >= 16 && ry <= 28) { // quita árboles que quedaron flotando
                         BlockState cur = l.getBlockState(m);
                         if (cur.is(BlockTags.LEAVES) || cur.is(BlockTags.LOGS)) l.setBlock(m, aire(), FLAGS);
                     }
@@ -314,9 +391,6 @@ public class Mazmorra {
     }
 
     private static int zona(int rx, int rz) {
-        int pz = rz - PRZ;
-        if (Math.abs(rx) <= AX + 4 && Math.abs(pz) <= AZ + 4
-                && (double) rx * rx / ((AX + 4) * (AX + 4)) + (double) pz * pz / ((AZ + 4) * (AZ + 4)) <= 1) return PALACIO;
         int borde = -((ROWS - 1) * PITCH + MEDIO);
         int ancho = 2 * PITCH + MEDIO;
         if (rx >= -ancho && rx <= ancho && rz <= MEDIO && rz >= borde) return CELDA;
@@ -325,7 +399,7 @@ public class Mazmorra {
         return NADA;
     }
 
-    // ================= BLOQUES: LABERINTO =================
+    // ================= BLOQUES: CASAS DEL LABERINTO =================
     private static BlockState aire() { return Blocks.AIR.defaultBlockState(); }
     private static BlockState b(Block x) { return x.defaultBlockState(); }
 
@@ -333,14 +407,23 @@ public class Mazmorra {
         return Math.floorMod(x * 73856093 ^ y * 19349663 ^ z * 83492791, 100);
     }
 
+    /** Cimientos: piedra clara. */
     private static BlockState muroCelda(int x, int y, int z) {
         int h = hash(x, y, z);
-        return b(h < 70 ? Blocks.DEEPSLATE_BRICKS : h < 85 ? Blocks.CRACKED_DEEPSLATE_BRICKS
-                : h < 95 ? Blocks.DEEPSLATE_TILES : Blocks.POLISHED_BLACKSTONE_BRICKS);
+        return b(h < 55 ? Blocks.STONE_BRICKS : h < 80 ? Blocks.MOSSY_STONE_BRICKS : Blocks.CRACKED_STONE_BRICKS);
     }
 
-    private static boolean pasillo(int col, int row, int lx, int lz) {
-        boolean sobreX = Math.abs(lz) <= 3, sobreZ = Math.abs(lx) <= 3;
+    /** Paredes blancas con vigas de madera oscura, como una casa antigua. */
+    private static BlockState muroCasa(int u, int v, int ry, int rx, int rz) {
+        if (ry <= -1) return muroCelda(rx, ry, rz);
+        if (ry == 6 || ry == 13) return b(Blocks.DARK_OAK_PLANKS);
+        if (Math.floorMod(u, 8) == 0 || Math.floorMod(v, 8) == 0) return b(Blocks.DARK_OAK_LOG);
+        int h = hash(rx, ry, rz);
+        return b(h < 22 ? Blocks.CALCITE : h < 40 ? Blocks.SMOOTH_QUARTZ : Blocks.QUARTZ_BRICKS);
+    }
+
+    private static boolean pasillo(int col, int row, int lx, int lz, int m) {
+        boolean sobreX = Math.abs(lz) <= m, sobreZ = Math.abs(lx) <= m;
         if (sobreX && lx >= 0 && este[col][row]) return true;
         if (sobreX && lx <= 0 && col > 0 && este[col - 1][row]) return true;
         if (sobreZ && lz <= 0 && norte[col][row]) return true;
@@ -348,71 +431,129 @@ public class Mazmorra {
     }
 
     private static BlockState bloqueCelda(int col, int row, int lx, int lz, int ry, int rx, int rz) {
-        if (ry < -2 || ry > ALTO + 1) return null;
+        int a = Math.abs(lx), bb = Math.abs(lz);
+        boolean edificio = a <= RE && bb <= RE;
+        if (!edificio) return pasilloExterior(col, row, lx, lz, ry, rx, rz);
+        if (ry < -2 || ry > 28) return null;
         int t = tipo[col][row];
-        boolean enSala = Math.abs(lx) <= RR && Math.abs(lz) <= RR;
-        boolean enPas = !enSala && pasillo(col, row, lx, lz);
+        boolean enSala = a <= RR && bb <= RR;
+        boolean enPas = !enSala && pasillo(col, row, lx, lz, 3);
+        if (a == RE && bb == RE && ry >= ALTO && ry <= 20) { // torres de esquina
+            return ry == 20 ? b(Blocks.LANTERN) : b(ry == 19 ? Blocks.CHISELED_QUARTZ_BLOCK : Blocks.QUARTZ_PILLAR);
+        }
         if (ry == -2) return muroCelda(rx, ry, rz);
-        if (ry == -1) return enSala ? suelo(t, lx, lz, rx, rz) : enPas ? b(Blocks.DEEPSLATE_TILES) : muroCelda(rx, ry, rz);
+        if (ry == -1) return enSala ? suelo(t, lx, lz, rx, rz) : enPas ? b(Blocks.DARK_OAK_PLANKS) : muroCelda(rx, ry, rz);
         if (ry <= ALTO - 1) {
             if (enSala) return sala(t, lx, ry, lz);
             if (enPas && ry <= 6) return aire();
+            if (enPas && ry == 7 && ((Math.floorMod(lx, 8) == 0 && lz == 0) || (Math.floorMod(lz, 8) == 0 && lx == 0)))
+                return b(Blocks.SEA_LANTERN);
+            return muroCasa(lx, lz, ry, rx, rz);
         }
-        if (enPas && ry == 7 && ((Math.floorMod(lx, 8) == 0 && lz == 0) || (Math.floorMod(lz, 8) == 0 && lx == 0)))
+        if (ry == ALTO) return b(Blocks.QUARTZ_BRICKS);        // techo blanco
+        if (ry == ALTO + 1) return b(Blocks.DARK_OAK_PLANKS);  // alero
+        int k = ry - (ALTO + 1);                               // tejado escalonado y rojo
+        int w = RE + 1 - 2 * k;
+        if (w >= 1 && a <= w && bb <= w) {
+            int h = hash(rx, ry, rz);
+            if (k % 3 == 0) return b(Blocks.DARK_OAK_PLANKS);
+            return b(h < 70 ? Blocks.RED_TERRACOTTA : Blocks.BRICKS);
+        }
+        return null;
+    }
+
+    private static BlockState pasilloExterior(int col, int row, int lx, int lz, int ry, int rx, int rz) {
+        if (ry < -2 || ry > 8) return null;
+        boolean libre = pasillo(col, row, lx, lz, 3);
+        if (ry == -2) return muroCelda(rx, ry, rz);
+        if (ry == -1) return libre ? b(Blocks.DARK_OAK_PLANKS) : muroCelda(rx, ry, rz);
+        if (libre && ry <= 6) return aire();
+        if (libre && ry == 7 && ((Math.floorMod(lx, 8) == 0 && lz == 0) || (Math.floorMod(lz, 8) == 0 && lx == 0)))
             return b(Blocks.SEA_LANTERN);
-        return muroCelda(rx, ry, rz);
+        return muroCasa(lx, lz, ry, rx, rz);
     }
 
     private static BlockState suelo(int t, int lx, int lz, int rx, int rz) {
         int a = Math.abs(lx), bb = Math.abs(lz);
         if (t == DECOR && bb >= 7 && bb <= 9 && a >= 4 && a <= 14) return b(Blocks.LAVA); // fosos de lava con puente
-        if (a <= 1 || bb <= 1) return b(Blocks.POLISHED_BLACKSTONE_BRICKS);
-        if (hash(rx, 0, rz) % 12 == 0) return b(Blocks.CRACKED_DEEPSLATE_TILES);
-        return b((((lx >> 2) + (lz >> 2)) & 1) == 0 ? Blocks.DEEPSLATE_TILES : Blocks.POLISHED_DEEPSLATE);
+        if (Math.floorMod(lx, 8) == 4 && Math.floorMod(lz, 8) == 4) return b(Blocks.SEA_LANTERN); // luz en el suelo
+        if (a <= 1 || bb <= 1) return b(Blocks.DARK_OAK_PLANKS);
+        return b((((lx >> 2) + (lz >> 2)) & 1) == 0 ? Blocks.SPRUCE_PLANKS : Blocks.DARK_OAK_PLANKS);
     }
 
     private static BlockState cofreSur() {
         return Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.SOUTH);
     }
 
+    private static BlockState bandera(Direction hacia) {
+        return Blocks.RED_WALL_BANNER.defaultBlockState().setValue(WallBannerBlock.FACING, hacia);
+    }
+
+    private static BlockState silla(Direction espalda) {
+        return Blocks.SPRUCE_STAIRS.defaultBlockState().setValue(StairBlock.FACING, espalda);
+    }
+
     private static BlockState sala(int t, int lx, int ry, int lz) {
         int a = Math.abs(lx), bb = Math.abs(lz);
-        // pilares
+        // pilares de cuarzo
         if ((a == 10 && (bb == 10 || bb == 0)) || (a == 0 && bb == 10))
-            return b(ry == 0 || ry == 12 ? Blocks.CHISELED_POLISHED_BLACKSTONE : Blocks.POLISHED_BLACKSTONE_BRICKS);
-        // braseros de almas y telarañas en las esquinas
-        if (a == 16 && bb == 16) return ry == 0 ? b(Blocks.SOUL_CAMPFIRE) : ry == 13 ? b(Blocks.COBWEB) : aire();
+            return b(ry == 0 || ry == 12 ? Blocks.CHISELED_QUARTZ_BLOCK : Blocks.QUARTZ_PILLAR);
+        // braseros y telarañas en las esquinas
+        if (a == 16 && bb == 16) return ry == 0 ? b(Blocks.CAMPFIRE) : ry == 13 ? b(Blocks.COBWEB) : aire();
         // lámparas colgantes
         if (a == 5 && bb == 5) {
             if (ry >= 10 && ry <= 13) return b(Blocks.CHAIN);
             if (ry == 9) return Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true);
         }
-        // nervaduras del techo
-        if (ry == ALTO - 1 && (a % 8 == 0 || bb % 8 == 0)) return b(Blocks.DEEPSLATE_TILES);
+        // vigas del techo
+        if (ry == ALTO - 1 && (a % 8 == 0 || bb % 8 == 0)) return b(Blocks.DARK_OAK_PLANKS);
+        // banderas rojas en las paredes
+        if (ry == 6) {
+            if (bb == 17 && (a == 4 || a == 12)) return bandera(lz < 0 ? Direction.SOUTH : Direction.NORTH);
+            if (a == 17 && (bb == 4 || bb == 12)) return bandera(lx < 0 ? Direction.EAST : Direction.WEST);
+        }
+        // zona de vivir: camas, mesas con sillas y estaciones de trabajo
+        if (t != LOOT && t != TESORO) {
+            if (a == 7 && ry == 0 && (lz == -17 || lz == -16))
+                return Blocks.RED_BED.defaultBlockState().setValue(BedBlock.FACING, Direction.NORTH)
+                        .setValue(BedBlock.PART, lz == -17 ? BedPart.HEAD : BedPart.FOOT);
+            if (ry == 0 && lz == 7 && lx >= -15 && lx <= -13) return mesa();
+            if (ry == 0 && lx == -14 && lz == 6) return silla(Direction.NORTH);
+            if (ry == 0 && lx == -14 && lz == 8) return silla(Direction.SOUTH);
+            if (ry == 1 && lx == -14 && lz == 7) return b(Blocks.RED_CANDLE);
+            if (ry == 0 && lz == -7 && lx >= 13 && lx <= 15) return mesa();
+            if (ry == 0 && lx == 14 && lz == -8) return silla(Direction.NORTH);
+            if (ry == 0 && lx == 14 && lz == -6) return silla(Direction.SOUTH);
+            if (ry == 1 && lx == 14 && lz == -7) return b(Blocks.RED_CANDLE);
+            if (ry == 0 && lz == 17) {
+                if (lx == -9) return b(Blocks.CRAFTING_TABLE);
+                if (lx == -8) return b(Blocks.FURNACE);
+                if (lx == -7) return b(Blocks.BARREL);
+            }
+        }
         switch (t) {
             case MOB -> {
                 if (a == 13 && bb == 13 && ry == 0) return b(Blocks.SPAWNER);
-                if (ry == 0 && hash(lx, 3, lz) % 40 == 0) return b(Blocks.BONE_BLOCK);
-                if (ry == 0 && hash(lx, 5, lz) % 90 == 1) return b(Blocks.SKELETON_SKULL);
+                if (ry == 0 && hash(lx, 3, lz) % 60 == 0) return b(Blocks.BONE_BLOCK);
             }
             case LOOT -> {
-                if (ry == 0 && a <= 5 && bb <= 5) return b(Blocks.CHISELED_POLISHED_BLACKSTONE);
+                if (ry == 0 && a <= 5 && bb <= 5) return b(Blocks.CHISELED_QUARTZ_BLOCK);
                 if (ry == 1 && a == 3 && lz == 0) return cofreSur();
-                if (ry == 1 && a == 5 && bb == 5) return b(Blocks.SOUL_CAMPFIRE);
+                if (ry == 1 && a == 5 && bb == 5) return b(Blocks.CAMPFIRE);
                 if (ry == 0 && a <= 1 && bb > 5) return b(Blocks.RED_CARPET);
             }
             case DECOR -> {
-                if (a == 16 && bb <= 12 && ry <= 3) return b(Blocks.BOOKSHELF);
-                if (ry == 0 && a <= 1 && bb != 0) return b(Blocks.RED_CARPET);
+                if (bb == 15 && a <= 12 && ry <= 3) return b(Blocks.BOOKSHELF);
+                if (ry == 0 && a <= 1 && bb != 0 && bb <= 14) return b(Blocks.RED_CARPET);
             }
             case INICIO -> {
                 if (ry == 0 && a <= 1) return b(Blocks.RED_CARPET);
             }
             case TESORO -> {
-                if (ry == 0 && a <= 8 && bb <= 8) return b(Blocks.POLISHED_BLACKSTONE_BRICKS);
-                if (ry == 1 && a <= 5 && bb <= 5) return b(Blocks.YELLOW_CONCRETE);
+                if (ry == 0 && a <= 8 && bb <= 8) return b(Blocks.QUARTZ_BLOCK);
+                if (ry == 1 && a <= 5 && bb <= 5) return b(Blocks.RED_CONCRETE);
                 if (ry == 2 && ((a == 0 && bb == 0) || (a == 4 && bb == 0) || (a == 0 && bb == 4))) return cofreSur();
-                if (ry == 2 && a == 5 && bb == 5) return b(Blocks.SOUL_CAMPFIRE);
+                if (ry == 2 && a == 5 && bb == 5) return b(Blocks.CAMPFIRE);
                 if (ry == 0 && a <= 1 && bb > 8) return b(Blocks.RED_CARPET);
             }
             default -> { }
@@ -420,18 +561,22 @@ public class Mazmorra {
         return aire();
     }
 
+    private static BlockState mesa() {
+        return Blocks.SPRUCE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP);
+    }
+
     private static BlockState bloqueManga(int rx, int ry, int rz) {
         if (ry < -2 || ry > 8) return null;
         if (ry == -2) return muroCelda(rx, ry, rz);
-        if (ry == -1) return Math.abs(rx) <= 3 ? b(Blocks.DEEPSLATE_TILES) : muroCelda(rx, ry, rz);
+        if (ry == -1) return Math.abs(rx) <= 3 ? b(Blocks.DARK_OAK_PLANKS) : muroCelda(rx, ry, rz);
         if (Math.abs(rx) <= 3 && ry <= 6) return aire();
         if (ry == 7 && rx == 0 && Math.floorMod(rz, 8) == 0) return b(Blocks.SEA_LANTERN);
-        return muroCelda(rx, ry, rz);
+        return muroCasa(rx, rz, ry, rx, rz);
     }
 
     private static BlockState bloqueTrinchera(int rx, int ry, int rz) {
         if (ry < -2 || ry > 20) return null;
-        if (Math.abs(rx) <= 3) return ry == -2 ? muroCelda(rx, ry, rz) : ry == -1 ? b(Blocks.DEEPSLATE_TILES) : aire();
+        if (Math.abs(rx) <= 3) return ry == -2 ? muroCelda(rx, ry, rz) : ry == -1 ? b(Blocks.DARK_OAK_PLANKS) : aire();
         return ry <= 1 ? muroCelda(rx, ry, rz) : null;
     }
 
@@ -446,75 +591,94 @@ public class Mazmorra {
                 : h < 85 ? Blocks.SMOOTH_BASALT : h < 93 ? Blocks.DRIPSTONE_BLOCK : Blocks.DEEPSLATE);
     }
 
+    /** Altura extra de la cúpula (más suave que una raíz para que el techo no tenga huecos). */
+    private static int domo(double e) { return (int) Math.round(14 * (1 - e)); }
+
     private static BlockState palacio(int px, int ry, int pz) {
         int R = PROFUNDIDAD;
-        if (ry < -(R + 7) || ry > 29) return null;
+        if (ry < -(R + 7) || ry > 42) return null;
+        double ec = (double) px * px / (CAX * CAX) + (double) pz * pz / (CAZ * CAZ);
+        if (ec > 1) return null;
         int apx = Math.abs(px);
         double e = (double) px * px / (AX * AX) + (double) pz * pz / (AZ * AZ);
         boolean dentro = e <= 1;
-        if (!dentro) {
-            if (apx <= 3 && pz >= AZ) { // pasillo y puerta (cerrada de inicio)
-                if (ry == -1) return b(Blocks.DEEPSLATE_TILES);
-                if (ry >= 0 && ry <= 6) return (pz == AZ + 1 || pz == AZ + 2) ? b(Blocks.REINFORCED_DEEPSLATE) : aire();
+        if (ry >= -2) {
+            double e4 = (double) px * px / ((AX + 4) * (AX + 4)) + (double) pz * pz / ((AZ + 4) * (AZ + 4));
+            if (e4 > 1) return null;
+            if (!dentro) {
+                if (apx <= 3 && pz >= AZ) { // pasillo y puerta (cerrada de inicio)
+                    if (ry == -1) return b(Blocks.DARK_OAK_PLANKS);
+                    if (ry >= 0 && ry <= 6)
+                        return (pz == AZ + 1 || pz == AZ + 2) ? b(CapiJefe.PUERTA.get()) : aire();
+                }
+                if (ry > 26) return null;
+                double e2 = (double) px * px / ((AX + 2) * (AX + 2)) + (double) pz * pz / ((AZ + 2) * (AZ + 2));
+                if (ry >= 25 || e2 > 1) return b(Blocks.REINFORCED_DEEPSLATE);
+                if (ry == 6 || ry == 7) return b(Blocks.CHISELED_QUARTZ_BLOCK);
+                int h = hash(px, ry, pz);
+                return b(h < 15 ? Blocks.CALCITE : h < 28 ? Blocks.SMOOTH_QUARTZ : Blocks.QUARTZ_BRICKS);
             }
-            double e12 = (double) px * px / ((AX + 2) * (AX + 2)) + (double) pz * pz / ((AZ + 2) * (AZ + 2));
-            if (ry <= -(R + 6) || ry >= 28 || e12 > 1) return b(Blocks.REINFORCED_DEEPSLATE);
-            if (ry >= -2) {
-                if (ry == 6 || ry == 7) return b(Blocks.CHISELED_POLISHED_BLACKSTONE);
-                return b(hash(px, ry, pz) < 12 ? Blocks.CRACKED_DEEPSLATE_BRICKS : Blocks.DEEPSLATE_BRICKS);
+            int techo = 24 + domo(e);
+            if (ry >= techo) { // cúpula con luces
+                if (ry == techo) return b(px % 8 == 0 && pz % 8 == 0 ? Blocks.SEA_LANTERN : Blocks.QUARTZ_BRICKS);
+                if (ry == techo + 1) return b(Blocks.QUARTZ_BRICKS);
+                if (ry == techo + 2) return b(Blocks.REINFORCED_DEEPSLATE);
+                return null;
             }
-            return roca(px, ry, pz);
+            if (ry >= 0) return salon(px, ry, pz, techo);
+            if (ry == -1 && Math.floorMod(px, 8) == 4 && Math.floorMod(pz, 8) == 4) return b(Blocks.SEA_LANTERN);
+            return b((((px >> 2) + (pz >> 2)) & 1) == 0 ? Blocks.QUARTZ_BLOCK : Blocks.POLISHED_BLACKSTONE);
         }
-        if (ry <= -(R + 6) || ry >= 28) return b(Blocks.REINFORCED_DEEPSLATE);
-        if (ry >= 26) return b(ry == 26 && px % 8 == 0 && pz % 8 == 0 ? Blocks.SEA_LANTERN : Blocks.DEEPSLATE_BRICKS);
-        if (ry >= 0) return salon(px, ry, pz);
-        if (ry >= -2) return b(((px + pz) & 1) == 0 ? Blocks.POLISHED_BLACKSTONE : Blocks.POLISHED_DEEPSLATE);
-        // caverna bajo el palacio
-        double borde = Mth.clamp((1 - e) / 0.25, 0, 1);
+        // caverna enorme bajo el palacio
+        if (ry == -3 || ec > 0.94 || ry <= -(R + 6)) return b(Blocks.REINFORCED_DEEPSLATE);
+        double borde = Mth.clamp((1 - ec) / 0.2, 0, 1);
         int yf = -R - 1 + (int) Math.round(ruido(px, pz) * 2) + (int) Math.round((1 - borde) * 8);
         int yc = -4 - (int) Math.round(ruido(pz + 17, px - 9) * 2) - (int) Math.round((1 - borde) * 8);
         int h = hash(px, 0, pz);
         if (ry <= yf || ry > yc) {
-            if (ry == yc + 1 && h % 23 == 2 && yc > yf + 3)
+            if (ry == yf && borde > 0.5 && Math.floorMod(px, 9) == 4 && Math.floorMod(pz, 9) == 4)
+                return b(Blocks.SHROOMLIGHT); // luces en el suelo: no spawnean mobs
+            if (ry == yc + 1 && h % 11 == 2 && yc > yf + 3)
                 return b(h % 2 == 0 ? Blocks.SHROOMLIGHT : Blocks.OCHRE_FROGLIGHT);
             return roca(px, ry, pz);
         }
-        if (e < 0.85 && Math.hypot(px, pz) > 14 && yc > yf + 3) {
+        if (ec < 0.8 && Math.hypot(px, pz) > 28 && yc > yf + 3) {
             if (h % 17 == 0 && ry > yc - (2 + h % 4)) return b(Blocks.DRIPSTONE_BLOCK);
             if (h % 19 == 1 && ry <= yf + 2 + h % 3) return b(Blocks.DRIPSTONE_BLOCK);
         }
         return aire();
     }
 
-    private static BlockState salon(int px, int ry, int pz) {
+    private static BlockState salon(int px, int ry, int pz, int techo) {
         int apx = Math.abs(px);
         if (ry == 0 && apx <= 2 && pz >= -29 && pz <= 37) return b(Blocks.RED_CARPET);
         if (pz <= -30 && apx <= 8) { // tarima
-            if (ry == 0) return b(Blocks.POLISHED_BLACKSTONE_BRICKS);
-            if (ry == 1 && pz <= -33 && apx <= 5) return b(Blocks.POLISHED_BLACKSTONE_BRICKS);
+            if (ry == 0) return b(Blocks.QUARTZ_BLOCK);
+            if (ry == 1 && pz <= -33 && apx <= 5) return b(Blocks.RED_CONCRETE);
+            if (ry == 1 && apx == 7 && (pz == -32 || pz == -37)) return b(Blocks.RED_BANNER);
         }
         // trono
-        if (px == 0 && pz == -35 && ry == 2) return Blocks.POLISHED_BLACKSTONE_BRICK_STAIRS.defaultBlockState()
+        if (px == 0 && pz == -35 && ry == 2) return Blocks.QUARTZ_STAIRS.defaultBlockState()
                 .setValue(StairBlock.FACING, Direction.NORTH);
         if (apx == 2 && pz == -35 && (ry == 2 || ry == 3)) return b(Blocks.YELLOW_CONCRETE);
-        if (pz == -36 && apx <= 2 && ry >= 2 && ry <= 9) return b(ry == 9 ? Blocks.YELLOW_CONCRETE : Blocks.POLISHED_BLACKSTONE_BRICKS);
+        if (pz == -36 && apx <= 2 && ry >= 2 && ry <= 9) return b(ry == 9 ? Blocks.YELLOW_CONCRETE : Blocks.RED_CONCRETE);
         if (pz == -36 && px == 0 && ry >= 10 && ry <= 12) return b(Blocks.YELLOW_CONCRETE);
-        // columnas de cuarzo
+        // columnas de cuarzo hasta la cúpula
         if (apx == 17 && Math.floorMod(pz, 8) == 0 && Math.abs(pz) <= 24)
-            return b(ry == 0 || ry == 25 ? Blocks.CHISELED_QUARTZ_BLOCK : Blocks.QUARTZ_PILLAR);
+            return b(ry == 0 || ry == techo - 1 ? Blocks.CHISELED_QUARTZ_BLOCK : Blocks.QUARTZ_PILLAR);
         // lámparas colgantes
         if (apx == 9 && Math.floorMod(pz, 10) == 0 && Math.abs(pz) <= 20) {
-            if (ry >= 23 && ry <= 25) return b(Blocks.CHAIN);
+            if (ry >= 23 && ry < techo) return b(Blocks.CHAIN);
             if (ry == 22) return Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true);
         }
         // braseros junto a la alfombra
-        if (ry == 0 && apx == 4 && Math.floorMod(pz + 4, 8) == 0 && pz >= -20 && pz <= 28) return b(Blocks.SOUL_CAMPFIRE);
+        if (ry == 0 && apx == 4 && Math.floorMod(pz + 4, 8) == 0 && pz >= -20 && pz <= 28) return b(Blocks.CAMPFIRE);
         return aire();
     }
 
     // ================= PUERTA DEL JEFE =================
     public static void puerta(ServerLevel l, BlockPos salon, boolean cerrada) {
-        BlockState s = cerrada ? b(Blocks.REINFORCED_DEEPSLATE) : aire();
+        BlockState s = cerrada ? b(CapiJefe.PUERTA.get()) : aire();
         for (int x = -3; x <= 3; x++)
             for (int y = 0; y <= 6; y++)
                 for (int z = AZ + 1; z <= AZ + 2; z++) l.setBlock(salon.offset(x, y, z), s, 2 | 16);
@@ -535,7 +699,8 @@ public class Mazmorra {
         Vec3 pos = src.getPosition();
         int dist = (int) Math.hypot(lugar.c.getX() - pos.x, lugar.c.getZ() - pos.z);
         MutableComponent m = Component.literal("§6Mazmorra del Señor Capibara§r: X " + lugar.c.getX()
-                + "  Z " + lugar.c.getZ() + "  (a " + dist + " bloques). La entrada está en el lado sur. ");
+                + "  Z " + lugar.c.getZ() + "  (a " + dist + " bloques). La entrada está en el lado sur. "
+                + "Tipos de mobs de Star Voyage encontrados: " + extraMobs.size() + ". ");
         m.append(Component.literal("§a[ir (solo OP)]").withStyle(
                 Style.EMPTY.withClickEvent(new ClickEvent(ClickEvent.Action.SUGGEST_COMMAND, "/capimazmorra ir"))));
         src.sendSuccess(() -> m, false);
