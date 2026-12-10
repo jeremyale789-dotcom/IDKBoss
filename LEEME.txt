@@ -1,6 +1,5 @@
 Forge 1.21.1
-1. Sube TODO el contenido (incluida la carpeta oculta .github) a un repositorio nuevo con GitHub Desktop.
-2. En GitHub: pestaña Actions > Compilar mod > descarga "capijefe-jar".
-3. Pon el .jar en la carpeta mods.
-4. En un mundo de prueba con trucos, en supervivencia: /capimazmorra
-   (construye sobre el terreno donde estés: usa un mundo nuevo).
+1. Sube TODO el contenido (incluida la carpeta oculta .github) a un repositorio con GitHub Desktop.
+2. GitHub > Actions > Compilar mod > descarga "capijefe-jar" y ponlo en mods.
+3. Mundo nuevo, trucos activados, en supervivencia:  /capimazmorra
+   Espera a que termine (sale el porcentaje) y camina hacia el NORTE.

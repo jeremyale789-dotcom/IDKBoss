@@ -110,11 +110,26 @@ public class CapibaraModel extends HierarchicalModel<CapibaraEntity> {
                 piernaD.xRot = -0.6f;
                 piernaI.xRot = -0.6f;
             }
-            case CapibaraEntity.ROMPER -> { // puñetazos al suelo, un golpe cada 15 ticks
-                float f = (t % 15) / 15;
-                float brazo = f < 0.75f ? Mth.lerp(f / 0.75f, -0.7f, -2.8f) : Mth.lerp((f - 0.75f) * 4, -2.8f, -0.7f);
+            case CapibaraEntity.ROMPER, CapibaraEntity.PARED -> { // los dos puños arriba y golpe al piso
+                float f = (t % 20) / 20;
+                float brazo = f < 0.6f ? Mth.lerp(f / 0.6f, -0.4f, -3.1f)
+                        : f < 0.72f ? Mth.lerp((f - 0.6f) / 0.12f, -3.1f, -0.2f) : -0.2f;
                 brazos(brazo);
-                torso.xRot = 0.25f + (brazo + 2.8f) * 0.3f;
+                torso.xRot = f < 0.6f ? -0.3f * (f / 0.6f) : f < 0.72f ? 0.8f : 0.5f;
+                cabeza.xRot = torso.xRot > 0.4f ? -0.3f : 0f;
+            }
+            case CapibaraEntity.POCION -> { // se bebe la poción
+                float k = Math.min(1, t / 15);
+                brazoD.xRot = -2.3f * k;
+                brazoD.yRot = 0.5f * k;
+                brazoI.xRot = -0.3f;
+                cabeza.xRot = -0.5f * k;
+                torso.xRot = -0.15f * k;
+                if (t > 40) {
+                    torso.xRot = -0.3f;
+                    brazoI.zRot = -0.9f;
+                    brazoD.zRot = 0.9f;
+                }
             }
             case CapibaraEntity.LANZAR -> {
                 float brazo = t < 25 ? -0.8f - Math.min(1, t / 20) * 2.4f : -0.9f;

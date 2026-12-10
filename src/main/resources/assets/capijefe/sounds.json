@@ -1,0 +1,6 @@
+{
+  "voz_hmm": {"sounds": [{"name": "capijefe:voz_hmm"}]},
+  "voz_realmente": {"sounds": [{"name": "capijefe:voz_realmente"}]},
+  "voz_basta": {"sounds": [{"name": "capijefe:voz_basta"}]},
+  "musica_combate": {"sounds": [{"name": "capijefe:musica_combate", "stream": true}]}
+}

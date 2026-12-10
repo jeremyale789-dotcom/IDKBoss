@@ -5,6 +5,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.event.entity.EntityMountEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -32,6 +33,7 @@ public class CapiJefe {
     public CapiJefe() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         ENTIDADES.register(bus);
+        Sonidos.SONIDOS.register(bus);
         bus.addListener((EntityAttributeCreationEvent e) ->
                 e.put(CAPIBARA.get(), CapibaraEntity.atributos().build()));
 
@@ -40,6 +42,10 @@ public class CapiJefe {
                     Mazmorra.construir(ctx.getSource().getPlayerOrException());
                     return 1;
                 })));
+
+        MinecraftForge.EVENT_BUS.addListener((TickEvent.ServerTickEvent e) -> {
+            if (e.phase == TickEvent.Phase.END) Mazmorra.tick();
+        });
 
         // Impide bajarse con Shift mientras el jefe te tiene agarrado
         MinecraftForge.EVENT_BUS.addListener((EntityMountEvent e) -> {
