@@ -36,6 +36,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -63,7 +64,6 @@ public class CapibaraEntity extends Monster {
 
     private final ServerBossEvent barra = new ServerBossEvent(Component.literal("Señor Capibara"),
             BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.NOTCHED_6);
-    private final Map<Player, Integer> sinCaida = new HashMap<>();
     private final Set<Player> arrollados = new HashSet<>();
     private final List<double[]> rocas = new ArrayList<>(); // x, y, z, cuenta atrás
 
@@ -71,7 +71,7 @@ public class CapibaraEntity extends Monster {
     private boolean enMazmorra, fase2, fuerte, introHecha, aturdido67, aturdido34, chocara, golpeado, puertaAbierta;
     private int tiempo, duracionAturdido, esperaPiso = 200, siguiente, numEstampida, tiempoGolpe;
     private int esperaSlimes = 300, esperaClon, esperaTnt = 200, tipoInvocacion;
-    private int combateTicks, siguienteSeam, musicaN, vozTurno, jugadoresEscala = 1;
+    private int combateTicks, siguienteSeam, musicaN, ultimoAviso = -1, jugadoresEscala = 1;
     private long vozHasta;
     private float reduccion = 0.25f; // el daño recibido se multiplica por esto (menor = más vida)
     private Player objetivo, ultimoObjetivo;
@@ -141,8 +141,10 @@ public class CapibaraEntity extends Monster {
     /** En fase 2 (tras la poción) todos los ataques hacen el doble. */
     private int m() { return fuerte ? 2 : 1; }
 
-    /** Los ataques son un 33% más rápidos. */
-    private int rap(int ticks) { return Math.max(1, Math.round(ticks * 0.75f)); }
+    /** Los ataques son un 15% más rápidos por cada jugador. */
+    private int rap(int ticks) { return Math.max(1, Math.round(ticks / (1f + 0.15f * jugadoresEscala))); }
+
+    private float reduccionPara(int jugadores) { return 0.25f / (1f + 0.3f * jugadores); } // +30% de vida por jugador
 
     // ---------------- VOCES: nunca dos frases a la vez ----------------
     private boolean decir(SoundEvent s, int ticks, boolean forzar) {
@@ -171,7 +173,6 @@ public class CapibaraEntity extends Monster {
 
         musicaYAvisos();
         gestionarClon();
-        protegerCaidas();
         revisarVida();
         if (objetivo == null || !valido(objetivo)) objetivo = buscarObjetivo();
 
@@ -210,9 +211,12 @@ public class CapibaraEntity extends Monster {
             musicaN++;
             entityData.set(MUSICA, musicaN);
             siguienteSeam += MUSICA_LOOP - 2;
-            boolean par = vozTurno % 2 == 0;
-            // si ya hay otra frase sonando, esta se omite
-            if (decir((par ? Sonidos.VOZ_AVISO1 : Sonidos.VOZ_AVISO2).get(), par ? 77 : 132, false)) vozTurno++;
+            // una frase al azar que no se repita seguido; si ya hay otra sonando, esta se omite
+            SoundEvent[] voces = {Sonidos.VOZ_AVISO1.get(), Sonidos.VOZ_AVISO2.get(), Sonidos.VOZ_AVISO3.get()};
+            int[] duraciones = {77, 132, 202};
+            int idx;
+            do idx = random.nextInt(voces.length); while (idx == ultimoAviso);
+            if (decir(voces[idx], duraciones[idx], false)) ultimoAviso = idx;
         }
     }
 
@@ -262,7 +266,7 @@ public class CapibaraEntity extends Monster {
     private void iniciarIntro(List<ServerPlayer> l) {
         int n = l.size();
         jugadoresEscala = Math.max(1, n);
-        reduccion = 0.25f / (1 + 0.5f * jugadoresEscala); // +50% de vida por jugador
+        reduccion = reduccionPara(jugadoresEscala);
         for (int i = 0; i < n; i++)
             l.get(i).connection.teleport(getX() + (i - (n - 1) / 2.0) * 3.0, getY(), getZ() + 12, 180f, 0f);
         introHecha = true;
@@ -315,7 +319,7 @@ public class CapibaraEntity extends Monster {
             barra.setVisible(true);
             if (!enMazmorra) { // invocado con /summon: la vida también escala con los jugadores cercanos
                 jugadoresEscala = Math.max(1, jugadores(60).size());
-                reduccion = 0.25f / (1 + 0.5f * jugadoresEscala);
+                reduccion = reduccionPara(jugadoresEscala);
             }
         }
         cambiar(REPOSO);
@@ -459,19 +463,10 @@ public class CapibaraEntity extends Monster {
                     p.hurt(dano(), 10f * m()); // 5 corazones (10 en fase 2)
                     p.setDeltaMovement(0, 1.7, 0);
                     p.hurtMarked = true;
-                    sinCaida.put(p, 100);
                 }
             }
         }
         if (tiempo >= rap(60)) { esperaPiso = 600; finAtaque(); }
-    }
-
-    private void protegerCaidas() {
-        sinCaida.entrySet().removeIf(en -> {
-            en.getKey().resetFallDistance();
-            en.setValue(en.getValue() - 1);
-            return en.getValue() <= 0;
-        });
     }
 
     // ---------------- ATAQUE 2: ESTAMPIDAS ----------------
@@ -497,6 +492,7 @@ public class CapibaraEntity extends Monster {
     private void correr() {
         getNavigation().stop();
         mirarHacia(direccion);
+        romperObstaculos();
         if (tiempo > 3 && horizontalCollision) {
             playSound(SoundEvents.ANVIL_LAND, 4, 0.5f);
             particulas(ParticleTypes.EXPLOSION, getX(), getY() + 3, getZ(), 8, 1.5);
@@ -513,6 +509,39 @@ public class CapibaraEntity extends Monster {
             }
         }
         if (tiempo >= (chocara ? 100 : 20)) terminarEstampida();
+    }
+
+    private static boolean esPilar(BlockState s) { return s.is(Blocks.QUARTZ_PILLAR) || s.is(Blocks.CHISELED_QUARTZ_BLOCK); }
+
+    /** La estampida revienta las columnas del palacio y los picos (estalagmitas y estalactitas) del fondo. */
+    private void romperObstaculos() {
+        AABB zona = getBoundingBox().inflate(0.5, 0, 0.5).move(direccion.x * 1.8, 0, direccion.z * 1.8);
+        BlockPos min = BlockPos.containing(zona.minX, zona.minY, zona.minZ), max = BlockPos.containing(zona.maxX, zona.maxY, zona.maxZ);
+        for (BlockPos p : BlockPos.betweenClosed(min, max)) {
+            BlockState s = level().getBlockState(p);
+            if (s.is(Blocks.QUARTZ_PILLAR)) {
+                BlockPos q = p;
+                while (esPilar(level().getBlockState(q.below()))) q = q.below(); // baja hasta la base
+                for (int n = 0; n < 60 && esPilar(level().getBlockState(q)); n++) {
+                    level().destroyBlock(q, false);
+                    q = q.above();
+                }
+            } else if (s.is(Blocks.DRIPSTONE_BLOCK) && picoAislado(p)) {
+                BlockPos q = p;
+                while (level().getBlockState(q.below()).is(Blocks.DRIPSTONE_BLOCK) && picoAislado(q.below())) q = q.below();
+                for (int n = 0; n < 12 && level().getBlockState(q).is(Blocks.DRIPSTONE_BLOCK); n++) {
+                    level().destroyBlock(q.immutable(), false);
+                    q = q.above();
+                }
+            }
+        }
+    }
+
+    private boolean picoAislado(BlockPos p) { // un pico sobresale: casi todos sus lados son aire
+        int aire = 0;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL)
+            if (level().getBlockState(p.relative(d)).isAir()) aire++;
+        return aire >= 3;
     }
 
     private void terminarEstampida() {
@@ -541,8 +570,8 @@ public class CapibaraEntity extends Monster {
 
     @Override
     protected void positionRider(Entity pasajero, Entity.MoveFunction mover) {
-        Vec3 f = Vec3.directionFromRotation(0, yBodyRot).scale(2.7 * getScale());
-        mover.accept(pasajero, getX() + f.x, getY() + 2.2 * getScale(), getZ() + f.z);
+        Vec3 f = Vec3.directionFromRotation(0, yBodyRot).scale(2.5 * getScale());
+        mover.accept(pasajero, getX() + f.x, getY() + 2.6 * getScale() - 0.9, getZ() + f.z);
     }
 
     @Override
@@ -575,28 +604,37 @@ public class CapibaraEntity extends Monster {
         if (tiempo >= rap(55)) finAtaque();
     }
 
+    /** ¿Cabe la entidad en ese punto sin tocar paredes y con suelo debajo? */
+    private boolean lugarLibre(Entity e, double x, double y, double z) {
+        e.setPos(x, y, z);
+        AABB caja = e.getBoundingBox();
+        return level().noCollision(e, caja) && !level().containsAnyLiquid(caja)
+                && !level().noCollision(e, caja.move(0, -0.6, 0));
+    }
+
+    private boolean colocarLibre(Entity e, double minRadio, double maxRadio) {
+        for (int i = 0; i < 40; i++) {
+            double ang = random.nextDouble() * Math.PI * 2, rad = minRadio + random.nextDouble() * (maxRadio - minRadio);
+            if (lugarLibre(e, getX() + Math.cos(ang) * rad, getY(), getZ() + Math.sin(ang) * rad)) return true;
+        }
+        return false;
+    }
+
     private void invocarSlimes() {
         if (!(level() instanceof ServerLevel sl)) return;
         int vivos = sl.getEntitiesOfClass(SlimeJugadorEntity.class, getBoundingBox().inflate(60)).size();
         int cantidad = Math.min(6, Math.max(2, 2 * jugadoresEscala));
         playSound(SoundEvents.EVOKER_PREPARE_SUMMON, 4, 0.6f);
         for (int i = 0; i < cantidad && vivos < 10; i++) {
-            for (int intento = 0; intento < 8; intento++) {
-                double ang = random.nextDouble() * Math.PI * 2, rad = 5 + random.nextDouble() * 4;
-                double x = getX() + Math.cos(ang) * rad, z = getZ() + Math.sin(ang) * rad;
-                BlockPos bp = BlockPos.containing(x, getY(), z);
-                if (!sl.getBlockState(bp).isAir() || !sl.getBlockState(bp.above()).isAir()
-                        || sl.getBlockState(bp.below()).isAir()) continue;
-                SlimeJugadorEntity s = CapiJefe.SLIME.get().create(sl);
-                if (s == null) break;
-                s.moveTo(x, getY(), z, random.nextFloat() * 360f, 0f);
-                s.finalizeSpawn(sl, sl.getCurrentDifficultyAt(bp), MobSpawnType.MOB_SUMMONED, null);
-                s.setPersistenceRequired();
-                sl.addFreshEntity(s);
-                particulas(ParticleTypes.POOF, x, getY() + 1, z, 12, 0.4);
-                vivos++;
-                break;
-            }
+            SlimeJugadorEntity s = CapiJefe.SLIME.get().create(sl);
+            if (s == null) break;
+            if (!colocarLibre(s, 5, 10)) continue;
+            s.moveTo(s.getX(), s.getY(), s.getZ(), random.nextFloat() * 360f, 0f);
+            s.finalizeSpawn(sl, sl.getCurrentDifficultyAt(s.blockPosition()), MobSpawnType.MOB_SUMMONED, null);
+            s.setPersistenceRequired();
+            sl.addFreshEntity(s);
+            particulas(ParticleTypes.POOF, s.getX(), s.getY() + 1, s.getZ(), 12, 0.4);
+            vivos++;
         }
     }
 
@@ -604,9 +642,9 @@ public class CapibaraEntity extends Monster {
         if (!(level() instanceof ServerLevel sl)) return;
         CapibaraEntity c = CapiJefe.CAPIBARA.get().create(sl);
         if (c == null) return;
-        double ang = random.nextDouble() * Math.PI * 2;
-        c.moveTo(getX() + Math.cos(ang) * 8, getY(), getZ() + Math.sin(ang) * 8, getYRot(), 0f);
-        c.initClon(this);
+        c.initClon(this); // primero el tamaño, para comprobar que cabe en el lugar
+        if (!colocarLibre(c, 8, 18)) { esperaClon = 200; return; } // sin sitio libre: lo intenta más tarde
+        c.moveTo(c.getX(), c.getY(), c.getZ(), getYRot(), 0f);
         sl.addFreshEntity(c);
         clonId = c.getUUID();
         playSound(SoundEvents.EVOKER_PREPARE_SUMMON, 4, 0.4f);
@@ -636,6 +674,7 @@ public class CapibaraEntity extends Monster {
                 t.setPos(getX(), getY() + 3 * getScale(), getZ());
                 t.setDeltaMovement(Math.cos(a) * v, 0.5 + random.nextDouble() * 0.4, Math.sin(a) * v);
                 t.setFuse(45 + random.nextInt(30));
+                t.configurar(fuerte ? 40f : 16f, fuerte ? 8.0 : 5.0); // 8 corazones / radio 5; en fase 2 revienta el tótem / radio 8
                 level().addFreshEntity(t);
             }
         }
@@ -825,7 +864,6 @@ public class CapibaraEntity extends Monster {
             if (len > 3) v = v.scale(1.4 / len); else v = Vec3.ZERO;
             p.setDeltaMovement(v.x, 0.45, v.z);
             p.hurtMarked = true;
-            sinCaida.put(p, 60);
         }
     }
 
@@ -861,8 +899,6 @@ public class CapibaraEntity extends Monster {
         return super.hurt(fuente, cantidad * reduccion);
     }
 
-    @Override
-    public boolean causeFallDamage(float d, float m, DamageSource f) { return false; }
     @Override
     public boolean isPushable() { return false; }
     @Override
@@ -951,7 +987,7 @@ public class CapibaraEntity extends Monster {
         aturdido34 = t.getBoolean("Stun34");
         entityData.set(CLON, t.getBoolean("EsClon"));
         if (t.contains("Escala")) jugadoresEscala = Math.max(1, t.getInt("Escala"));
-        reduccion = 0.25f / (1 + 0.5f * jugadoresEscala);
+        reduccion = reduccionPara(jugadoresEscala);
         if (t.hasUUID("Padre")) padreId = t.getUUID("Padre");
         if (t.hasUUID("Clon")) clonId = t.getUUID("Clon");
         setNoGravity(false);

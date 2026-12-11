@@ -19,10 +19,13 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.animal.WaterAnimal;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -50,6 +53,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.level.ChunkEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.*;
@@ -61,7 +65,7 @@ import java.util.function.Consumer;
  * rellena poco a poco, sin congelar el servidor.
  */
 public class Mazmorra {
-    public static final int AX = 30, AZ = 40, CAX = 50, CAZ = 56, PROFUNDIDAD = 18, HOYO = 24;
+    public static final int AX = 30, AZ = 40, CAX = 50, CAZ = 56, PROFUNDIDAD = 24, HOYO = 24;
     private static final int COLS = 5, ROWS = 5, PITCH = 47, MEDIO = 23, RE = 20, RR = 17, ALTO = 14, ZANJA = 32;
     private static final int PRZ = -((ROWS - 1) * PITCH + MEDIO + 24 + AZ + 4); // z relativo del palacio
     private static final int MOB = 0, LOOT = 1, DECOR = 2, INICIO = 3, TESORO = 4;
@@ -83,6 +87,7 @@ public class Mazmorra {
     private static final List<BlockPos> spawners = new ArrayList<>();
     private static final Map<Long, Integer> ultimoSpawner = new HashMap<>();
     private static final List<EntityType<?>> extraMobs = new ArrayList<>();
+    private static final Set<Long> electricos = new HashSet<>();
 
     public static Lugar lugar() { return lugar; }
 
@@ -94,6 +99,7 @@ public class Mazmorra {
         spawners.clear();
         ultimoSpawner.clear();
         extraMobs.clear();
+        electricos.clear();
     }
 
     // ================= UBICACIÓN Y DISEÑO =================
@@ -122,8 +128,12 @@ public class Mazmorra {
         for (EntityType<?> t : ForgeRegistries.ENTITY_TYPES) {
             ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(t);
             if (id == null || !id.getNamespace().toLowerCase().replace("_", "").contains("starvoyage")) continue;
-            if (t.getCategory() == MobCategory.MISC) continue;
+            MobCategory cat = t.getCategory();
+            if (cat == MobCategory.MISC || cat == MobCategory.WATER_CREATURE || cat == MobCategory.WATER_AMBIENT
+                    || cat == MobCategory.UNDERGROUND_WATER_CREATURE || cat == MobCategory.AXOLOTLS) continue;
             try {
+                Entity prueba = t.create(n);
+                if (prueba == null || prueba instanceof WaterAnimal) continue; // fuera los mobs de agua
                 if (!DefaultAttributes.hasSupplier(t)) continue;
                 double vida = DefaultAttributes.getSupplier((EntityType<? extends LivingEntity>) t)
                         .getBaseValue(Attributes.MAX_HEALTH);
@@ -158,6 +168,7 @@ public class Mazmorra {
         tipo = new int[COLS][ROWS];
         acciones = new HashMap<>();
         spawners.clear();
+        electricos.clear();
         boolean[][] vis = new boolean[COLS][ROWS];
         Deque<int[]> pila = new ArrayDeque<>();
         pila.push(new int[]{2, 0});
@@ -213,10 +224,21 @@ public class Mazmorra {
                         accion(p.getX(), p.getZ(), l -> {
                             if (l.getBlockEntity(p) instanceof SpawnerBlockEntity sb) {
                                 sb.setEntityId(tipoSpawner(p.asLong()), RandomSource.create(p.asLong()));
-                                fijarSpawner(l, sb, 1);
+                                fijarSpawner(l, sb, 1, false);
                             }
                         });
                     }
+                for (int sx = -1; sx <= 1; sx += 2) { // creepers eléctricos
+                    BlockPos p = new BlockPos(x0 + sx * 13, y, z0);
+                    spawners.add(p);
+                    electricos.add(p.asLong());
+                    accion(p.getX(), p.getZ(), l -> {
+                        if (l.getBlockEntity(p) instanceof SpawnerBlockEntity sb) {
+                            sb.setEntityId(EntityType.CREEPER, RandomSource.create(p.asLong()));
+                            fijarSpawner(l, sb, 1, true);
+                        }
+                    });
+                }
             } else if (t == LOOT) {
                 for (int s = -1; s <= 1; s += 2) {
                     BlockPos p = new BlockPos(x0 + s * 3, y + 1, z0);
@@ -252,10 +274,19 @@ public class Mazmorra {
         return CapiJefe.SLIME.get();
     }
 
-    private static void fijarSpawner(ServerLevel l, SpawnerBlockEntity sb, int n) {
+    private static void fijarSpawner(ServerLevel l, SpawnerBlockEntity sb, int n, boolean electrico) {
         CompoundTag tag = sb.saveWithFullMetadata(l.registryAccess());
         tag.putShort("SpawnCount", (short) n);
         tag.putShort("MaxNearbyEntities", (short) n);
+        if (electrico) { // creeper cargado (con rayo)
+            CompoundTag ent = new CompoundTag();
+            ent.putString("id", "minecraft:creeper");
+            ent.putBoolean("powered", true);
+            CompoundTag datos = new CompoundTag();
+            datos.put("entity", ent);
+            tag.put("SpawnData", datos);
+            tag.remove("SpawnPotentials");
+        }
         sb.loadWithComponents(tag, l.registryAccess());
         sb.setChanged();
     }
@@ -270,9 +301,23 @@ public class Mazmorra {
                 if (pl.isAlive() && !pl.isSpectator() && pl.distanceToSqr(p.getX() + 0.5, p.getY(), p.getZ() + 0.5) < 1600) n++;
             n = Mth.clamp(n, 1, 6);
             if (ultimoSpawner.getOrDefault(p.asLong(), 1) == n) continue;
-            fijarSpawner(nivel0, sb, n);
+            fijarSpawner(nivel0, sb, n, false);
             ultimoSpawner.put(p.asLong(), n);
         }
+    }
+
+    public static boolean enRegion(BlockPos p) {
+        if (lugar == null) return false;
+        BlockPos c = lugar.c;
+        int ancho = Math.max(2 * PITCH + MEDIO, CAX) + 8;
+        return p.getX() >= c.getX() - ancho && p.getX() <= c.getX() + ancho
+                && p.getZ() >= c.getZ() + PRZ - CAZ - 8 && p.getZ() <= c.getZ() + MEDIO + ZANJA + 8;
+    }
+
+    /** Los creepers pueden herir, pero no destruyen la mazmorra. */
+    public static void alExplotar(ExplosionEvent.Detonate e) {
+        Entity fuente = e.getExplosion().getDirectSourceEntity();
+        if (fuente instanceof Creeper && enRegion(fuente.blockPosition())) e.getAffectedBlocks().clear();
     }
 
     // ================= LOOT =================
@@ -319,7 +364,7 @@ public class Mazmorra {
         int ancho = Math.max(2 * PITCH + MEDIO, CAX) + 8;
         if (minX + 15 < c.getX() - ancho || minX > c.getX() + ancho
                 || minZ + 15 < c.getZ() + PRZ - CAZ - 8 || minZ > c.getZ() + MEDIO + ZANJA + 8) return;
-        if (e.getChunk().getBlockState(new BlockPos(minX, c.getY() + Y_MIN, minZ)).is(Blocks.BEDROCK)) return; // ya hecho
+        if (e.getChunk().getBlockState(new BlockPos(minX, c.getY() + Y_MIN, minZ)).is(Blocks.CRYING_OBSIDIAN)) return; // ya hecho
         avance.putIfAbsent(p.toLong(), 0);
     }
 
@@ -387,7 +432,7 @@ public class Mazmorra {
         List<Consumer<ServerLevel>> acs = acciones.get(k);
         if (acs != null) for (Consumer<ServerLevel> a : acs) a.accept(l);
         l.setBlock(new BlockPos(ChunkPos.getX(k) * 16, lugar.c.getY() + Y_MIN, ChunkPos.getZ(k) * 16),
-                Blocks.BEDROCK.defaultBlockState(), FLAGS); // marca "este chunk ya está hecho"
+                Blocks.CRYING_OBSIDIAN.defaultBlockState(), FLAGS); // marca "este chunk ya está hecho"
     }
 
     private static int zona(int rx, int rz) {
@@ -475,7 +520,7 @@ public class Mazmorra {
 
     private static BlockState suelo(int t, int lx, int lz, int rx, int rz) {
         int a = Math.abs(lx), bb = Math.abs(lz);
-        if (t == DECOR && bb >= 7 && bb <= 9 && a >= 4 && a <= 14) return b(Blocks.LAVA); // fosos de lava con puente
+        if (t == DECOR && bb >= 7 && bb <= 9 && a >= 4 && a <= 14) return b(Blocks.WATER); // fosos de agua con puente (la lava quemaba la madera)
         if (Math.floorMod(lx, 8) == 4 && Math.floorMod(lz, 8) == 4) return b(Blocks.SEA_LANTERN); // luz en el suelo
         if (a <= 1 || bb <= 1) return b(Blocks.DARK_OAK_PLANKS);
         return b((((lx >> 2) + (lz >> 2)) & 1) == 0 ? Blocks.SPRUCE_PLANKS : Blocks.DARK_OAK_PLANKS);
@@ -533,7 +578,7 @@ public class Mazmorra {
         }
         switch (t) {
             case MOB -> {
-                if (a == 13 && bb == 13 && ry == 0) return b(Blocks.SPAWNER);
+                if (((a == 13 && bb == 13) || (a == 13 && bb == 0)) && ry == 0) return b(Blocks.SPAWNER);
                 if (ry == 0 && hash(lx, 3, lz) % 60 == 0) return b(Blocks.BONE_BLOCK);
             }
             case LOOT -> {
@@ -543,7 +588,7 @@ public class Mazmorra {
                 if (ry == 0 && a <= 1 && bb > 5) return b(Blocks.RED_CARPET);
             }
             case DECOR -> {
-                if (bb == 15 && a <= 12 && ry <= 3) return b(Blocks.BOOKSHELF);
+                if (bb == 15 && a >= 5 && a <= 12 && ry <= 3) return b(Blocks.BOOKSHELF); // deja libre el paso central
                 if (ry == 0 && a <= 1 && bb != 0 && bb <= 14) return b(Blocks.RED_CARPET);
             }
             case INICIO -> {

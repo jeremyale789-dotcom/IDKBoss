@@ -12,6 +12,7 @@ import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.event.entity.EntityMountEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.level.ChunkEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -63,6 +64,7 @@ public class CapiJefe {
         MinecraftForge.EVENT_BUS.addListener((ServerStartedEvent e) -> Mazmorra.iniciar(e.getServer().overworld()));
         MinecraftForge.EVENT_BUS.addListener((ServerStoppedEvent e) -> Mazmorra.limpiar());
         MinecraftForge.EVENT_BUS.addListener((ChunkEvent.Load e) -> Mazmorra.alCargar(e));
+        MinecraftForge.EVENT_BUS.addListener((ExplosionEvent.Detonate e) -> Mazmorra.alExplotar(e));
         MinecraftForge.EVENT_BUS.addListener((TickEvent.ServerTickEvent e) -> {
             if (e.phase == TickEvent.Phase.END) Mazmorra.tick();
         });

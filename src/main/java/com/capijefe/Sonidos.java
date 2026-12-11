@@ -15,6 +15,7 @@ public class Sonidos {
     public static final RegistryObject<SoundEvent> VOZ_BASTA = reg("voz_basta");
     public static final RegistryObject<SoundEvent> VOZ_AVISO1 = reg("voz_aviso1");
     public static final RegistryObject<SoundEvent> VOZ_AVISO2 = reg("voz_aviso2");
+    public static final RegistryObject<SoundEvent> VOZ_AVISO3 = reg("voz_aviso3");
     public static final RegistryObject<SoundEvent> MUSICA_INTRO = reg("musica_intro");
     public static final RegistryObject<SoundEvent> MUSICA_LOOP = reg("musica_loop");
 

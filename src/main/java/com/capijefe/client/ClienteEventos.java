@@ -64,7 +64,7 @@ public class ClienteEventos {
             int n = jefe.musica();
             if (n > 0 && n != ultimoMusica) {
                 ultimoMusica = n;
-                reproducir(mc, new MusicaJefe((n == 1 ? Sonidos.MUSICA_INTRO : Sonidos.MUSICA_LOOP).get(), 0.8f));
+                reproducir(mc, new MusicaJefe((n == 1 ? Sonidos.MUSICA_INTRO : Sonidos.MUSICA_LOOP).get(), 1.0f));
             }
         } else if (ultimoMusica != 0) {
             for (MusicaJefe m : sonando) m.parar();

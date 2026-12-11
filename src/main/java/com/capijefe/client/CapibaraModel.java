@@ -10,40 +10,66 @@ import net.minecraft.client.model.geom.builders.*;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 
+/** Capibara con articulaciones: cintura, pecho, cuello, mandíbula, orejas, hombros, codos, muñecas, caderas, rodillas y tobillos. */
 public class CapibaraModel extends HierarchicalModel<CapibaraEntity> {
     public static final ModelLayerLocation CAPA = new ModelLayerLocation(
             ResourceLocation.fromNamespaceAndPath(CapiJefe.ID, "capibara"), "main");
-    private final ModelPart raiz, torso, cabeza, brazoD, brazoI, piernaD, piernaI;
+    private final ModelPart raiz, cintura, pecho, cabeza, mandibula, orejaD, orejaI;
+    private final ModelPart hombroD, hombroI, codoD, codoI, munecaD, munecaI;
+    private final ModelPart musloD, musloI, rodillaD, rodillaI, tobilloD, tobilloI;
 
     public CapibaraModel(ModelPart raiz) {
         this.raiz = raiz;
-        torso = raiz.getChild("torso");
-        cabeza = torso.getChild("cabeza");
-        brazoD = torso.getChild("brazoD");
-        brazoI = torso.getChild("brazoI");
-        piernaD = raiz.getChild("piernaD");
-        piernaI = raiz.getChild("piernaI");
+        cintura = raiz.getChild("cintura");
+        pecho = cintura.getChild("pecho");
+        cabeza = pecho.getChild("cabeza");
+        mandibula = cabeza.getChild("mandibula");
+        orejaD = cabeza.getChild("orejaD");
+        orejaI = cabeza.getChild("orejaI");
+        hombroD = pecho.getChild("hombroD");
+        hombroI = pecho.getChild("hombroI");
+        codoD = hombroD.getChild("codo");
+        codoI = hombroI.getChild("codo");
+        munecaD = codoD.getChild("muneca");
+        munecaI = codoI.getChild("muneca");
+        musloD = raiz.getChild("musloD");
+        musloI = raiz.getChild("musloI");
+        rodillaD = musloD.getChild("rodilla");
+        rodillaI = musloI.getChild("rodilla");
+        tobilloD = rodillaD.getChild("tobillo");
+        tobilloI = rodillaI.getChild("tobillo");
     }
 
     public static LayerDefinition crear() {
         MeshDefinition malla = new MeshDefinition();
         PartDefinition r = malla.getRoot();
-        PartDefinition torso = r.addOrReplaceChild("torso", CubeListBuilder.create()
-                .texOffs(0, 0).addBox(-20, -34, -10, 40, 24, 20)
+        PartDefinition cintura = r.addOrReplaceChild("cintura", CubeListBuilder.create()
                 .texOffs(120, 0).addBox(-15, -10, -9, 30, 10, 18), PartPose.offset(0, -8, 0));
-        PartDefinition cabeza = torso.addOrReplaceChild("cabeza", CubeListBuilder.create()
+        PartDefinition pecho = cintura.addOrReplaceChild("pecho", CubeListBuilder.create()
+                .texOffs(0, 0).addBox(-20, -24, -10, 40, 24, 20), PartPose.offset(0, -10, 0));
+        PartDefinition cabeza = pecho.addOrReplaceChild("cabeza", CubeListBuilder.create()
                 .texOffs(0, 44).addBox(-9, -14, -10, 18, 16, 18)
-                .texOffs(72, 44).addBox(-7, -10, -18, 14, 10, 8)
-                .texOffs(116, 44).addBox(-9, -19, 2, 4, 5, 3)
-                .texOffs(116, 44).addBox(5, -19, 2, 4, 5, 3), PartPose.offset(0, -34, -2));
+                .texOffs(72, 44).addBox(-7, -10, -18, 14, 10, 8), PartPose.offset(0, -24, -2));
+        cabeza.addOrReplaceChild("mandibula", CubeListBuilder.create()
+                .texOffs(72, 44).addBox(-6, 0, -8, 12, 3, 8), PartPose.offset(0, 0, -10));
+        cabeza.addOrReplaceChild("orejaD", CubeListBuilder.create()
+                .texOffs(116, 44).addBox(-2, -5, -1.5f, 4, 5, 3), PartPose.offset(-7, -14, 3.5f));
+        cabeza.addOrReplaceChild("orejaI", CubeListBuilder.create()
+                .texOffs(116, 44).addBox(-2, -5, -1.5f, 4, 5, 3), PartPose.offset(7, -14, 3.5f));
         for (int lado = -1; lado <= 1; lado += 2) {
-            torso.addOrReplaceChild(lado < 0 ? "brazoD" : "brazoI", CubeListBuilder.create()
-                    .texOffs(72, 84).addBox(-7, -6, -8, 14, 20, 16)
-                    .texOffs(132, 84).addBox(-8, 14, -9, 16, 16, 18)
-                    .texOffs(0, 120).addBox(-7.5f, 30, -8, 15, 12, 16), PartPose.offset(lado * 27, -28, 0));
-            r.addOrReplaceChild(lado < 0 ? "piernaD" : "piernaI", CubeListBuilder.create()
-                    .texOffs(130, 44).addBox(-7, 0, -7, 14, 26, 14)
-                    .texOffs(0, 84).addBox(-8, 26, -12, 16, 6, 20), PartPose.offset(lado * 9, -8, 0));
+            String s = lado < 0 ? "D" : "I";
+            PartDefinition hombro = pecho.addOrReplaceChild("hombro" + s, CubeListBuilder.create()
+                    .texOffs(72, 84).addBox(-7, -6, -8, 14, 20, 16), PartPose.offset(lado * 27, -18, 0));
+            PartDefinition codo = hombro.addOrReplaceChild("codo", CubeListBuilder.create()
+                    .texOffs(132, 84).addBox(-8, 0, -9, 16, 16, 18), PartPose.offset(0, 14, 0));
+            codo.addOrReplaceChild("muneca", CubeListBuilder.create()
+                    .texOffs(0, 120).addBox(-7.5f, 0, -8, 15, 12, 16), PartPose.offset(0, 16, 0));
+            PartDefinition muslo = r.addOrReplaceChild("muslo" + s, CubeListBuilder.create()
+                    .texOffs(130, 44).addBox(-7, 0, -7, 14, 13, 14), PartPose.offset(lado * 9, -8, 0));
+            PartDefinition rodilla = muslo.addOrReplaceChild("rodilla", CubeListBuilder.create()
+                    .texOffs(130, 44).addBox(-7, 0, -7, 14, 13, 14), PartPose.offset(0, 13, 0));
+            rodilla.addOrReplaceChild("tobillo", CubeListBuilder.create()
+                    .texOffs(0, 84).addBox(-8, 0, -12, 16, 6, 20), PartPose.offset(0, 13, 0));
         }
         return LayerDefinition.create(malla, 256, 256);
     }
@@ -51,112 +77,185 @@ public class CapibaraModel extends HierarchicalModel<CapibaraEntity> {
     @Override
     public ModelPart root() { return raiz; }
 
+    private void hombros(float x) { hombroD.xRot = x; hombroI.xRot = x; }
+    private void codos(float x) { codoD.xRot = x; codoI.xRot = x; }
+    private void inclinar(float x) { cintura.xRot = x * 0.4f; pecho.xRot = x * 0.6f; }
+    private void agacharse(float k) { // caderas hacia delante y rodillas dobladas
+        musloD.xRot = -0.6f * k; musloI.xRot = -0.6f * k;
+        rodillaD.xRot = 1.1f * k; rodillaI.xRot = 1.1f * k;
+        tobilloD.xRot = -0.5f * k; tobilloI.xRot = -0.5f * k;
+    }
+
     @Override
     public void setupAnim(CapibaraEntity e, float paso, float fuerza, float edad, float giro, float inclinacion) {
         raiz.getAllParts().forEach(ModelPart::resetPose);
         float t = Math.max(0, edad - e.inicioAnimacion);
-        cabeza.yRot = giro * Mth.DEG_TO_RAD;
-        cabeza.xRot = inclinacion * Mth.DEG_TO_RAD;
-        float zancada = Mth.cos(paso * 0.5f) * fuerza;
-        piernaD.xRot = zancada;
-        piernaI.xRot = -zancada;
-        brazoD.xRot = -zancada * 0.7f;
-        brazoI.xRot = zancada * 0.7f;
-        torso.zRot = Mth.sin(paso * 0.5f) * 0.06f * fuerza;
-        // respiración
-        brazoD.zRot = 0.08f + Mth.sin(edad * 0.08f) * 0.04f;
-        brazoI.zRot = -brazoD.zRot;
+        float resp = Mth.sin(edad * 0.08f);
+
+        // cuello y cabeza siguen la mirada
+        cabeza.yRot = giro * Mth.DEG_TO_RAD * 0.8f;
+        cabeza.xRot = inclinacion * Mth.DEG_TO_RAD * 0.8f;
+        cintura.yRot = giro * Mth.DEG_TO_RAD * 0.2f;
+
+        // reposo: respira, mueve las orejas y la mandíbula
+        pecho.xRot = resp * 0.02f;
+        hombroD.zRot = 0.08f + resp * 0.03f;
+        hombroI.zRot = -hombroD.zRot;
+        codos(-0.25f);
+        munecaD.xRot = -0.1f;
+        munecaI.xRot = -0.1f;
+        orejaD.zRot = 0.15f + Mth.sin(edad * 0.13f) * 0.12f;
+        orejaI.zRot = -0.15f - Mth.sin(edad * 0.11f + 1f) * 0.12f;
+        mandibula.xRot = 0.05f + resp * 0.03f;
+
+        // caminar: piernas con rodilla y tobillo, brazos con codo, cintura y pecho girando en contra
+        float c = Mth.cos(paso * 0.5f) * fuerza, c2 = Mth.cos(paso * 0.5f + 1.2f) * fuerza;
+        musloD.xRot = c; musloI.xRot = -c;
+        rodillaD.xRot = Math.max(0, c2) * 1.2f; rodillaI.xRot = Math.max(0, -c2) * 1.2f;
+        tobilloD.xRot = -rodillaD.xRot * 0.5f; tobilloI.xRot = -rodillaI.xRot * 0.5f;
+        hombroD.xRot = -c * 0.7f; hombroI.xRot = c * 0.7f;
+        codoD.xRot = -0.25f - Math.max(0, -c) * 0.7f; codoI.xRot = -0.25f - Math.max(0, c) * 0.7f;
+        cintura.yRot += c * 0.12f;
+        pecho.yRot = -c * 0.2f;
+        pecho.zRot = Mth.sin(paso * 0.5f) * 0.05f * fuerza;
 
         switch (e.estado()) {
-            case CapibaraEntity.PISO -> { // clava las manos y arranca el suelo
+            case CapibaraEntity.PISO -> { // se agacha, clava las manos y arranca el suelo
                 if (t < 26) {
                     float k = Math.min(1, t / 15);
-                    torso.xRot = 0.8f * k;
-                    brazos(-1.1f * k);
+                    inclinar(0.9f * k);
+                    agacharse(k);
+                    hombros(-1.1f * k);
+                    codos(-0.4f * k);
+                    mandibula.xRot = 0.6f * k;
                 } else {
-                    torso.xRot = -0.25f;
-                    brazos(-2.9f);
+                    inclinar(-0.4f);
+                    hombros(-2.9f);
+                    codos(-0.3f);
+                    musloD.xRot = 0; musloI.xRot = 0; rodillaD.xRot = 0.2f; rodillaI.xRot = 0.2f;
+                    mandibula.xRot = 0.7f;
                 }
             }
-            case CapibaraEntity.APUNTAR -> { // rasca el suelo
-                torso.xRot = 0.5f;
-                piernaD.xRot = Mth.sin(t * 0.6f) * 0.5f;
-                brazos(0.4f);
+            case CapibaraEntity.APUNTAR -> { // rasca el suelo como un toro
+                inclinar(0.6f);
+                musloD.xRot = Mth.sin(t * 0.6f) * 0.5f - 0.2f;
+                rodillaD.xRot = Math.max(0, -Mth.sin(t * 0.6f)) * 1.0f;
+                hombros(0.3f);
+                codos(-0.2f);
+                cabeza.xRot = 0.5f;
+                mandibula.xRot = 0.5f;
             }
             case CapibaraEntity.ESTAMPIDA -> {
-                torso.xRot = 0.75f;
+                inclinar(1.0f);
                 cabeza.xRot = -0.4f;
-                piernaD.xRot = Mth.cos(t * 0.9f) * 1.1f;
-                piernaI.xRot = -piernaD.xRot;
-                brazoD.xRot = 0.6f + piernaI.xRot * 0.5f;
-                brazoI.xRot = 0.6f + piernaD.xRot * 0.5f;
+                float ciclo = t * 0.9f;
+                musloD.xRot = Mth.cos(ciclo) * 1.1f; musloI.xRot = -musloD.xRot;
+                rodillaD.xRot = Math.max(0, -Mth.sin(ciclo)) * 1.5f; rodillaI.xRot = Math.max(0, Mth.sin(ciclo)) * 1.5f;
+                tobilloD.xRot = -rodillaD.xRot * 0.4f; tobilloI.xRot = -rodillaI.xRot * 0.4f;
+                hombroD.xRot = 0.4f + musloI.xRot * 0.6f; hombroI.xRot = 0.4f + musloD.xRot * 0.6f;
+                codos(-0.9f);
+                cintura.yRot = Mth.cos(ciclo) * 0.15f;
+                mandibula.xRot = 0.45f;
             }
-            case CapibaraEntity.AGARRE -> { // tira con ambos brazos
-                float tiron = (Mth.sin(t * 0.35f) + 1) * 0.12f;
-                brazos(-1.45f);
-                brazoD.yRot = -0.45f + tiron;
-                brazoI.yRot = 0.45f - tiron;
-                torso.xRot = -0.08f;
+            case CapibaraEntity.AGARRE -> { // sostiene al jugador tendido: manos en un puño, pies en el otro
+                float tiron = (Mth.sin(t * 0.35f) + 1) * 0.1f;
+                hombros(-1.35f);
+                hombroD.yRot = -0.3f + tiron;
+                hombroI.yRot = 0.3f - tiron;
+                codos(-0.15f - tiron);
+                munecaD.xRot = -0.5f; munecaI.xRot = -0.5f;
+                munecaD.zRot = 0.3f; munecaI.zRot = -0.3f;
+                inclinar(-0.1f);
+                cabeza.xRot = 0.35f;
+                mandibula.xRot = 0.6f + tiron;
+                musloD.zRot = -0.12f; musloI.zRot = 0.12f;
+                orejaD.zRot = 0.6f; orejaI.zRot = -0.6f;
             }
             case CapibaraEntity.ATURDIDO -> {
-                torso.xRot = 0.45f;
-                torso.zRot = Mth.sin(t * 0.12f) * 0.12f;
+                inclinar(0.7f);
+                pecho.zRot = Mth.sin(t * 0.12f) * 0.12f;
                 cabeza.xRot = 0.5f;
                 cabeza.zRot = Mth.sin(t * 0.25f) * 0.4f;
-                brazos(-0.45f);
+                hombros(-0.45f);
+                codos(-0.3f);
+                musloD.xRot = -0.2f; musloI.xRot = -0.2f;
+                rodillaD.xRot = 0.5f; rodillaI.xRot = 0.5f;
+                mandibula.xRot = 0.4f;
+                orejaD.zRot = 0.7f; orejaI.zRot = -0.7f;
             }
             case CapibaraEntity.SALTO -> {
-                brazos(-3.0f);
-                piernaD.xRot = -0.6f;
-                piernaI.xRot = -0.6f;
+                hombros(-3.0f);
+                codos(-0.2f);
+                musloD.xRot = -0.9f; musloI.xRot = -0.9f;
+                rodillaD.xRot = 1.4f; rodillaI.xRot = 1.4f;
+                mandibula.xRot = 0.7f;
             }
             case CapibaraEntity.ROMPER, CapibaraEntity.PARED -> { // los dos puños arriba y golpe al piso
                 float f = (t % 20) / 20;
                 float brazo = f < 0.6f ? Mth.lerp(f / 0.6f, -0.4f, -3.1f)
                         : f < 0.72f ? Mth.lerp((f - 0.6f) / 0.12f, -3.1f, -0.2f) : -0.2f;
-                brazos(brazo);
-                torso.xRot = f < 0.6f ? -0.3f * (f / 0.6f) : f < 0.72f ? 0.8f : 0.5f;
-                cabeza.xRot = torso.xRot > 0.4f ? -0.3f : 0f;
+                hombros(brazo);
+                codos(f < 0.6f ? Mth.lerp(f / 0.6f, -0.3f, -0.9f) : -0.1f);
+                inclinar(f < 0.6f ? -0.4f * (f / 0.6f) : f < 0.72f ? 1.2f : 0.8f);
+                agacharse(f < 0.6f ? 0.2f : 0.6f);
+                cabeza.xRot = f >= 0.6f ? -0.3f : 0f;
+                mandibula.xRot = f < 0.72f ? 0.8f : 0.2f;
             }
             case CapibaraEntity.POCION -> { // se bebe la poción
                 float k = Math.min(1, t / 15);
-                brazoD.xRot = -2.3f * k;
-                brazoD.yRot = 0.5f * k;
-                brazoI.xRot = -0.3f;
+                hombroD.xRot = -2.0f * k;
+                hombroD.yRot = 0.3f * k;
+                codoD.xRot = -1.7f * k;       // la mano llega a la boca
+                munecaD.xRot = -0.8f * k;
+                hombroI.xRot = -0.3f;
                 cabeza.xRot = -0.5f * k;
-                torso.xRot = -0.15f * k;
-                if (t > 40) {
-                    torso.xRot = -0.3f;
-                    brazoI.zRot = -0.9f;
-                    brazoD.zRot = 0.9f;
+                inclinar(-0.25f * k);
+                mandibula.xRot = 0.6f * k;
+                if (t > 40) { // crece: se llena de fuerza
+                    inclinar(-0.5f);
+                    hombroI.zRot = -0.9f; hombroD.zRot = 0.9f;
+                    hombroD.xRot = -0.4f; codoD.xRot = -0.3f;
+                    mandibula.xRot = 0.9f;
                 }
             }
             case CapibaraEntity.INVOCAR -> { // brazos al cielo
-                brazos(-2.6f + Mth.sin(t * 0.4f) * 0.2f);
-                torso.xRot = -0.25f;
+                hombros(-2.6f + Mth.sin(t * 0.4f) * 0.2f);
+                codos(-0.4f + Mth.sin(t * 0.8f) * 0.15f);
+                munecaD.xRot = Mth.sin(t * 0.9f) * 0.4f; munecaI.xRot = -munecaD.xRot;
+                inclinar(-0.45f);
                 cabeza.xRot = -0.4f;
+                mandibula.xRot = 0.8f;
             }
-            case CapibaraEntity.TNT -> { // saca TNT del bolsillo y la lanza
+            case CapibaraEntity.TNT -> { // mete la mano al bolsillo, saca la TNT y la lanza
                 if (t < 12) {
-                    brazoD.xRot = -1.0f * (t / 12f);
-                    brazoD.zRot = 0.8f * (t / 12f);
-                    torso.xRot = 0.2f;
+                    hombroD.xRot = -0.5f * (t / 12f);
+                    hombroD.zRot = 0.8f * (t / 12f);
+                    codoD.xRot = -1.4f * (t / 12f);
+                    inclinar(0.25f);
                 } else {
-                    brazos(-2.8f);
-                    torso.xRot = -0.4f;
+                    hombros(-2.6f);
+                    codos(-0.2f);
+                    munecaD.xRot = 0.5f; munecaI.xRot = 0.5f;
+                    inclinar(-0.45f);
                 }
+                mandibula.xRot = 0.3f;
             }
             case CapibaraEntity.LANZAR -> {
-                float brazo = t < 25 ? -0.8f - Math.min(1, t / 20) * 2.4f : -0.9f;
-                brazos(brazo);
-                torso.xRot = t < 25 ? -0.3f : 0.5f;
+                if (t < 25) {
+                    float k = Math.min(1, t / 20);
+                    hombros(-0.8f - 2.4f * k);
+                    codos(-0.3f - 0.6f * k);
+                    inclinar(-0.3f * k);
+                    agacharse(0.3f * k);
+                } else {
+                    hombros(-0.9f);
+                    codos(-0.1f);
+                    inclinar(0.8f);
+                    musloD.xRot = -0.3f; musloI.xRot = 0.3f;
+                }
+                mandibula.xRot = 0.5f;
             }
             default -> { }
         }
-    }
-
-    private void brazos(float x) {
-        brazoD.xRot = x;
-        brazoI.xRot = x;
     }
 }

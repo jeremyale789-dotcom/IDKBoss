@@ -1,7 +1,7 @@
 Forge 1.21.1
 1. Sube TODO el contenido (incluida la carpeta oculta .github) a un repositorio con GitHub Desktop.
 2. GitHub > Actions > Compilar mod > descarga "capijefe-jar" y ponlo en mods.
-3. La mazmorra se genera sola a ~5000 bloques del spawn, SOLO en chunks nuevos (usa un mundo nuevo
-   o una zona sin explorar; la mazmorra vieja ya generada no se actualiza).
+3. La mazmorra se genera sola a ~5000 bloques del spawn, SOLO en chunks nuevos:
+   usa un mundo nuevo (mezclar chunks de versiones distintas genera habitaciones rotas).
    /capimazmorra      -> coordenadas
    /capimazmorra ir   -> (OP) te lleva a la entrada, en el lado sur
