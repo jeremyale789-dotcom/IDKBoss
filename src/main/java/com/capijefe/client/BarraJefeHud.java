@@ -11,7 +11,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.CustomizeGuiOverlayEvent;
-import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -30,13 +29,18 @@ public class BarraJefeHud {
     private static final int HEX_W = 60, HEX_H = 66, BAR_W = 260, BAR_H = 32;
 
     private static boolean visible;
-    private static long inicio, sacudidaHasta;
+    private static long inicio, sacudidaHasta, ultimoDibujo;
     private static float vidaAnterior = 1, vidaSuave = 1;
 
-    /** Quita la barra de vida normal de Minecraft para este jefe. */
+    /**
+     * Quita la barra de vida normal de Minecraft para este jefe y dibuja la nuestra en su lugar.
+     * (RenderGuiEvent ya no existe en Forge 1.21.1, así que se dibuja desde este evento.)
+     */
     @SubscribeEvent
     public static void ocultarBarraNormal(CustomizeGuiOverlayEvent.BossEventProgress e) {
-        if (e.getBossEvent().getName().getString().contains("Señor Capibara")) e.setCanceled(true);
+        if (!e.getBossEvent().getName().getString().contains("Señor Capibara")) return;
+        e.setCanceled(true);
+        dibujar(e.getGuiGraphics());
     }
 
     private static float salidaRebote(float x) { // la cara aparece con un pequeño rebote
@@ -46,13 +50,13 @@ public class BarraJefeHud {
 
     private static int px(float v) { return Math.max(1, Math.round(v)); }
 
-    @SubscribeEvent
-    public static void dibujar(RenderGuiEvent.Post e) {
+    private static void dibujar(GuiGraphics g) {
         CapibaraEntity jefe = ClienteEventos.jefeEnCombate();
         long ahora = Util.getMillis();
+        if (ahora - ultimoDibujo > 400) visible = false; // hubo una pausa: reinicia la animación de entrada
+        ultimoDibujo = ahora;
         if (jefe == null) { visible = false; return; }
         if (!visible) { visible = true; inicio = ahora; vidaAnterior = 1; vidaSuave = 1; }
-        GuiGraphics g = e.getGuiGraphics();
         float pct = Mth.clamp(jefe.getHealth() / jefe.getMaxHealth(), 0f, 1f);
         if (pct < vidaAnterior - 0.0005f) sacudidaHasta = ahora + 320;
         vidaAnterior = pct;

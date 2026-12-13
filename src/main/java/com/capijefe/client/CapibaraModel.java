@@ -136,12 +136,12 @@ public class CapibaraModel extends HierarchicalModel<CapibaraEntity> {
             float ciclo = edad % 240f;
             if (ciclo < 60) {
                 float k = Mth.sin(Mth.clamp(ciclo / 60f, 0, 1) * Mth.PI);
-                float g = Mth.sin(ciclo * 0.9f) * 0.5f + 0.5f;
-                hombroD.xRot = -0.6f * k - g * 0.25f * k; hombroD.yRot = -0.9f * k;
-                codoD.xRot = -1.9f * k + g * 0.35f * k; munecaD.xRot = -0.6f * k;
-                hombroI.xRot = -0.6f * k - (1 - g) * 0.25f * k; hombroI.yRot = 0.9f * k;
-                codoI.xRot = -1.9f * k + (1 - g) * 0.35f * k; munecaI.xRot = -0.6f * k;
-                pecho.xRot = -0.25f * k - g * 0.05f; cabeza.xRot = -0.3f * k; mandibula.xRot = 0.6f * k;
+                float gp = Mth.sin(ciclo * 0.9f) * 0.5f + 0.5f;
+                hombroD.xRot = -0.6f * k - gp * 0.25f * k; hombroD.yRot = -0.9f * k;
+                codoD.xRot = -1.9f * k + gp * 0.35f * k; munecaD.xRot = -0.6f * k;
+                hombroI.xRot = -0.6f * k - (1 - gp) * 0.25f * k; hombroI.yRot = 0.9f * k;
+                codoI.xRot = -1.9f * k + (1 - gp) * 0.35f * k; munecaI.xRot = -0.6f * k;
+                pecho.xRot = -0.25f * k - gp * 0.05f; cabeza.xRot = -0.3f * k; mandibula.xRot = 0.6f * k;
                 rodillaD.xRot = 0.2f * k; rodillaI.xRot = 0.2f * k;
             } else if (ciclo > 120 && ciclo < 190) {
                 float k = Mth.sin((ciclo - 120) / 70f * Mth.PI);
