@@ -28,6 +28,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.control.BodyRotationControl;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Monster;
@@ -61,6 +62,9 @@ public class CapibaraEntity extends Monster {
             SynchedEntityData.defineId(CapibaraEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> CLON =
             SynchedEntityData.defineId(CapibaraEntity.class, EntityDataSerializers.BOOLEAN);
+    // frase que está diciendo: (contador << 2) | tono, 0 = callado. Tono 1 = resignado, 2 = desafiante, 3 = gritando
+    private static final EntityDataAccessor<Integer> VOZ =
+            SynchedEntityData.defineId(CapibaraEntity.class, EntityDataSerializers.INT);
 
     private final ServerBossEvent barra = new ServerBossEvent(Component.literal("Señor Capibara"),
             BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.NOTCHED_6);
@@ -77,7 +81,8 @@ public class CapibaraEntity extends Monster {
     private Player objetivo, ultimoObjetivo;
     private UUID clonId, padreId;
     private Vec3 direccion = Vec3.ZERO, inicioSalto = Vec3.ZERO, paredPunto = Vec3.ZERO, paredDir = Vec3.ZERO;
-    public int inicioAnimacion; // solo cliente
+    public int inicioAnimacion, inicioVoz; // solo cliente
+    private int vozContador;
 
     public CapibaraEntity(EntityType<? extends Monster> tipo, Level level) {
         super(tipo, level);
@@ -115,6 +120,7 @@ public class CapibaraEntity extends Monster {
     }
 
     public boolean esClon() { return entityData.get(CLON); }
+    public int voz() { return entityData.get(VOZ); }
     public int musica() { return entityData.get(MUSICA); }
 
     @Override
@@ -123,12 +129,14 @@ public class CapibaraEntity extends Monster {
         b.define(ESTADO, ESPERA);
         b.define(MUSICA, 0);
         b.define(CLON, false);
+        b.define(VOZ, 0);
     }
 
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> clave) {
         super.onSyncedDataUpdated(clave);
         if (ESTADO.equals(clave)) inicioAnimacion = tickCount;
+        if (VOZ.equals(clave)) inicioVoz = tickCount;
     }
 
     public int estado() { return entityData.get(ESTADO); }
@@ -136,6 +144,16 @@ public class CapibaraEntity extends Monster {
     private void cambiar(int nuevo) {
         entityData.set(ESTADO, nuevo);
         tiempo = 0;
+    }
+
+    @Override
+    protected BodyRotationControl createBodyControl() {
+        return new BodyRotationControl(this) {
+            @Override
+            public void clientTick() {
+                if (estado() != INTRO) super.clientTick(); // en la intro gira primero la cabeza y luego el cuerpo
+            }
+        };
     }
 
     /** En fase 2 (tras la poción) todos los ataques hacen el doble. */
@@ -147,12 +165,14 @@ public class CapibaraEntity extends Monster {
     private float reduccionPara(int jugadores) { return 0.25f / (1f + 0.3f * jugadores); } // +30% de vida por jugador
 
     // ---------------- VOCES: nunca dos frases a la vez ----------------
-    private boolean decir(SoundEvent s, int ticks, boolean forzar) {
+    private boolean decir(SoundEvent s, int ticks, boolean forzar, int tono) {
         long ahora = level().getGameTime();
         int e = estado();
         if (!forzar && (ahora < vozHasta || e == POCION || e == SALTO || e == ROMPER)) return false;
         playSound(s, 4f, 1f);
         vozHasta = ahora + ticks;
+        vozContador++;
+        entityData.set(VOZ, (vozContador << 2) | tono); // el cliente anima la boca y el cuerpo mientras habla
         return true;
     }
 
@@ -166,6 +186,7 @@ public class CapibaraEntity extends Monster {
         if (esperaClon > 0) esperaClon--;
         if (esperaTnt > 0) esperaTnt--;
         barra.setProgress(getHealth() / getMaxHealth());
+        if (voz() != 0 && level().getGameTime() >= vozHasta) entityData.set(VOZ, 0);
 
         int e = estado();
         if (e == ESPERA) { esperar(); return; }
@@ -216,7 +237,8 @@ public class CapibaraEntity extends Monster {
             int[] duraciones = {77, 132, 202};
             int idx;
             do idx = random.nextInt(voces.length); while (idx == ultimoAviso);
-            if (decir(voces[idx], duraciones[idx], false)) ultimoAviso = idx;
+            int[] tonos = {3, 3, 2};
+            if (decir(voces[idx], duraciones[idx], false, tonos[idx])) ultimoAviso = idx;
         }
     }
 
@@ -306,11 +328,20 @@ public class CapibaraEntity extends Monster {
 
     private void intro() {
         getNavigation().stop();
-        float yaw = 180f;
-        if (tiempo >= T_VOZ1) yaw = 180f * (1 - Math.min(1f, (tiempo - T_VOZ1) / 30f)); // se voltea
-        fijarYaw(yaw);
-        if (tiempo == T_VOZ1) decir(Sonidos.VOZ_HMM.get(), 94, true);
-        if (tiempo == T_VOZ2) decir(Sonidos.VOZ_REALMENTE.get(), 168, true);
+        float cabeza = 180f, cuerpo = 180f;
+        if (tiempo >= T_VOZ1) { // se voltea: primero la cabeza y un instante después el cuerpo
+            float h = Mth.clamp((tiempo - T_VOZ1) / 14f, 0f, 1f);
+            float c = Mth.clamp((tiempo - T_VOZ1 - 10) / 34f, 0f, 1f);
+            h = h * h * (3 - 2 * h);
+            c = c * c * (3 - 2 * c);
+            cabeza = 180f * (1 - h);
+            cuerpo = 180f * (1 - c);
+        }
+        setYRot(cuerpo);
+        yBodyRot = cuerpo;
+        yHeadRot = cabeza;
+        if (tiempo == T_VOZ1) decir(Sonidos.VOZ_HMM.get(), 94, true, 1);
+        if (tiempo == T_VOZ2) decir(Sonidos.VOZ_REALMENTE.get(), 168, true, 2);
         if (tiempo >= T_FIN) listo();
     }
 
@@ -568,10 +599,18 @@ public class CapibaraEntity extends Monster {
         ejectPassengers();
     }
 
+    // Geometría del agarre: los puños quedan justo en la cabeza y en los pies del jugador, que mide 1.8 y va tendido.
+    public static float yawAgarre(float escala) {
+        return (float) Math.asin(Mth.clamp((1.6875f * escala - 0.9f) / (2.25f * escala * 0.976f), 0f, 0.9f));
+    }
+    private static double avanceAgarre(float escala) { return 2.25 * escala * 0.976 * Math.cos(yawAgarre(escala)); }
+    private static double alturaAgarre(float escala) { return (3.75 - 2.25 * 0.219) * escala; }
+
     @Override
     protected void positionRider(Entity pasajero, Entity.MoveFunction mover) {
-        Vec3 f = Vec3.directionFromRotation(0, yBodyRot).scale(2.5 * getScale());
-        mover.accept(pasajero, getX() + f.x, getY() + 2.6 * getScale() - 0.9, getZ() + f.z);
+        float sc = getScale();
+        Vec3 f = Vec3.directionFromRotation(0, yBodyRot).scale(avanceAgarre(sc));
+        mover.accept(pasajero, getX() + f.x, getY() + alturaAgarre(sc) - 0.9, getZ() + f.z);
     }
 
     @Override
@@ -821,7 +860,7 @@ public class CapibaraEntity extends Monster {
     private void romperPiso() {
         getNavigation().stop();
         setDeltaMovement(0, getDeltaMovement().y, 0);
-        if (tiempo == 1) decir(Sonidos.VOZ_BASTA.get(), 176, true);
+        if (tiempo == 1) decir(Sonidos.VOZ_BASTA.get(), 176, true, 3);
         if (tiempo % 20 == 14) golpeCentro(tiempo / 20);
         if (tiempo >= T_ROMPER) {
             if (enMazmorra) romperTodo();

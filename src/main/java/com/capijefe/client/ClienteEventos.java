@@ -33,6 +33,12 @@ public class ClienteEventos {
     private static Method setPosicion;
     private static Field separada;
 
+    /** El jefe real (no el clon) si ya está en combate; si no, null. */
+    public static CapibaraEntity jefeEnCombate() {
+        CapibaraEntity j = jefeCache;
+        return j != null && j.isAlive() && j.estado() != CapibaraEntity.ESPERA && j.estado() != CapibaraEntity.INTRO ? j : null;
+    }
+
     @SubscribeEvent
     public static void tick(TickEvent.ClientTickEvent e) {
         if (e.phase != TickEvent.Phase.END) return;
